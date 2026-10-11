@@ -132,6 +132,23 @@ def check_serving(docs: list[dict], outer: dict | None = None) -> None:
 
 
 class BackupsUIContract(unittest.TestCase):
+    def test_flux_and_ci_integration(self):
+        result = subprocess.run(["kubectl", "kustomize", "apps"], cwd=ROOT, text=True, capture_output=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        docs = [d for d in yaml.safe_load_all(result.stdout) if isinstance(d, dict)]
+        one(docs, "Deployment", "backups-ui")
+        invocation = 'uv --no-config run --locked --script "${repo_root}/scripts/test_backups_ui_manifest.py"'
+        self.assertIn(invocation, (ROOT / "scripts/validate_kustomize.sh").read_text().splitlines())
+        ci = yaml.safe_load((ROOT / ".gitlab-ci.yml").read_text())
+        job = ci["validate:manifests"]
+        self.assertIn("./scripts/test_restic_backup.sh", job["script"])
+        self.assertIn("./scripts/validate_kustomize.sh", job["script"])
+        rules = {r["if"]: r["changes"] for r in job["rules"]}
+        for expression in ['$CI_PIPELINE_SOURCE == "merge_request_event"', '$CI_COMMIT_BRANCH == "main"']:
+            self.assertIn("apps/**/*", rules[expression])
+            self.assertIn("scripts/test_backups_ui_manifest.py", rules[expression])
+            self.assertIn("scripts/test_backups_ui_manifest.py.lock", rules[expression])
+
     def test_serving_boundary_contract(self):
         check_serving(render_backups_ui())
 
