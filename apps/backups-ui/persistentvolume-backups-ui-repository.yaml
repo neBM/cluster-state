@@ -1,0 +1,22 @@
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: backups-ui-repository
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec:
+  accessModes: [ReadOnlyMany]
+  capacity:
+    # Nominal binding capacity, not a NAS quota.
+    storage: 1Ti
+  claimRef:
+    namespace: default
+    name: backups-ui-repository
+  mountOptions: [nfsvers=4.1, hard, timeo=600, retrans=2, ro]
+  nfs:
+    server: 192.168.1.10
+    path: /volume1/csi/backups/restic
+    readOnly: true
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  volumeMode: Filesystem

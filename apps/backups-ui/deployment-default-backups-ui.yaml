@@ -1,0 +1,175 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backups-ui
+  namespace: default
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: backups-ui
+  template:
+    metadata:
+      labels:
+        app: backups-ui
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: kubernetes.io/arch
+                operator: In
+                values: [amd64, arm64]
+      initContainers:
+      - name: seed-config
+        image: ghcr.io/garethgeorge/backrest@sha256:b852979754281026230cc69fb11428e6d57c9a97784ab4a444ffc7934c53a215
+        command: [/bin/sh, /seed/initialize.sh]
+        securityContext:
+          runAsUser: 0
+          runAsGroup: 0
+          privileged: false
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: [ALL]
+          seccompProfile:
+            type: RuntimeDefault
+        resources:
+          requests:
+            cpu: 100m
+            memory: 64Mi
+            ephemeral-storage: 100Mi
+          limits:
+            memory: 256Mi
+            ephemeral-storage: 1Gi
+        volumeMounts:
+        - name: config
+          mountPath: /config
+        - name: restores
+          mountPath: /restores
+        - name: repository
+          mountPath: /repo
+          readOnly: true
+        - name: password
+          mountPath: /run/restic
+          readOnly: true
+        - name: seed
+          mountPath: /seed
+          readOnly: true
+        - name: bootstrap
+          mountPath: /run/bootstrap
+          readOnly: true
+        - name: tmp
+          mountPath: /tmp
+      containers:
+      - name: backrest
+        image: ghcr.io/garethgeorge/backrest@sha256:b852979754281026230cc69fb11428e6d57c9a97784ab4a444ffc7934c53a215
+        command: [/backrest]
+        ports:
+        - name: http
+          containerPort: 9898
+        env:
+        - name: BACKREST_RESTIC_COMMAND
+          value: /bin/restic
+        - name: BACKREST_PORT
+          value: 0.0.0.0:9898
+        - name: BACKREST_CONFIG
+          value: /config/config.json
+        - name: BACKREST_DATA
+          value: /data
+        - name: XDG_CACHE_HOME
+          value: /cache
+        - name: TMPDIR
+          value: /tmp
+        securityContext:
+          runAsUser: 0
+          runAsGroup: 0
+          privileged: false
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: [ALL]
+          seccompProfile:
+            type: RuntimeDefault
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+            ephemeral-storage: 1Gi
+          limits:
+            memory: 1Gi
+            ephemeral-storage: 6Gi
+        # Native TCP probes do not need an unauthenticated application route.
+        startupProbe:
+          tcpSocket:
+            port: http
+          periodSeconds: 5
+          failureThreshold: 24
+        readinessProbe:
+          tcpSocket:
+            port: http
+          periodSeconds: 10
+        livenessProbe:
+          tcpSocket:
+            port: http
+          periodSeconds: 30
+        volumeMounts:
+        - name: repository
+          mountPath: /repo
+          readOnly: true
+        - name: config
+          mountPath: /config
+        - name: restores
+          mountPath: /restores
+        - name: data
+          mountPath: /data
+        - name: cache
+          mountPath: /cache
+        - name: tmp
+          mountPath: /tmp
+        - name: password
+          mountPath: /run/restic
+          readOnly: true
+      volumes:
+      - name: repository
+        persistentVolumeClaim:
+          claimName: backups-ui-repository
+          readOnly: true
+      - name: config
+        persistentVolumeClaim:
+          claimName: backups-ui-config
+      - name: restores
+        persistentVolumeClaim:
+          claimName: backups-ui-restores
+      - name: data
+        emptyDir:
+          sizeLimit: 2Gi
+      - name: cache
+        emptyDir:
+          sizeLimit: 2Gi
+      - name: tmp
+        emptyDir:
+          sizeLimit: 1Gi
+      - name: password
+        secret:
+          secretName: restic-backup-secrets
+          defaultMode: 256
+          items:
+          - key: RESTIC_PASSWORD
+            path: password
+      - name: seed
+        configMap:
+          name: backups-ui-seed
+      - name: bootstrap
+        secret:
+          secretName: backups-ui-bootstrap
+          optional: true
+          defaultMode: 256
+          items:
+          - key: password-bcrypt
+            path: password-bcrypt

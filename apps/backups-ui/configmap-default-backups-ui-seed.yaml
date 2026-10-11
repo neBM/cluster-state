@@ -1,0 +1,57 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: backups-ui-seed
+  namespace: default
+data:
+  config.json: |
+    {
+      "version": 6,
+      "instance": "backups-ui",
+      "repos": [{
+        "id": "backups-ui",
+        "uri": "/repo",
+        "guid": "__REPOSITORY_GUID__",
+        "password": "",
+        "env": ["RESTIC_PASSWORD_FILE=/run/restic/password"],
+        "flags": ["--no-lock"],
+        "autoUnlock": false,
+        "autoInitialize": false,
+        "hooks": [],
+        "prunePolicy": {"schedule": {"disabled": true}},
+        "checkPolicy": {"schedule": {"disabled": true}, "structureOnly": true},
+        "forgetPolicy": {"schedule": {"disabled": true}}
+      }],
+      "plans": [],
+      "auth": {
+        "disabled": false,
+        "users": [{"name": "bootstrap", "passwordBcrypt": "__BOOTSTRAP_BCRYPT__"}]
+      }
+    }
+  initialize.sh: |
+    #!/bin/sh
+    set -eu
+    umask 077
+    # Check mounted prerequisites even when the durable configuration exists.
+    test -s /repo/config
+    test -s /run/restic/password
+    test -s /seed/config.json
+    test -d /config
+    test -d /restores
+    if [ -e /config/config.json ] || [ -L /config/config.json ]; then
+      test -f /config/config.json && test ! -L /config/config.json && test -s /config/config.json
+      exit 0
+    fi
+    # A deliberately optional Secret permits replacement after its retirement;
+    # a fresh claim still fails closed without the operator bootstrap hash.
+    test -s /run/bootstrap/password-bcrypt
+    hash="$(cat /run/bootstrap/password-bcrypt)"
+    printf '%s\n' "$hash" | grep -Eq '^\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}$'
+    guid="$(/bin/restic -r /repo --no-lock --no-cache --password-file /run/restic/password cat config | sed -n 's/^ *"id": *"\([0-9a-f]\{64\}\)".*/\1/p')"
+    test "${#guid}" -eq 64
+    tmp="$(mktemp /config/.backups-ui-seed.XXXXXX)"
+    trap 'rm -f "$tmp"' EXIT HUP INT TERM
+    sed -e "s|__BOOTSTRAP_BCRYPT__|$hash|g" -e "s|__REPOSITORY_GUID__|$guid|g" /seed/config.json > "$tmp"
+    # Hard-link publication is atomic and refuses to replace another writer's
+    # existing configuration; both paths are on the dedicated NAS claim.
+    ln "$tmp" /config/config.json
