@@ -1,0 +1,21 @@
+# Install the exact reviewed file separately in the existing watched directory.
+# The shared OAuth router retains its higher priority and owns /oauth2 paths.
+http:
+  routers:
+    backups-ui:
+      rule: Host(`backups.brmartin.co.uk`)
+      entryPoints: [websecure]
+      priority: 100
+      service: backups-ui
+      tls: {}
+  services:
+    backups-ui:
+      loadBalancer:
+        servers:
+        - url: https://host.docker.internal:30443/
+        serversTransport: backups-ui@file
+        passHostHeader: true
+  serversTransports:
+    backups-ui:
+      serverName: backups.brmartin.co.uk
+      insecureSkipVerify: false

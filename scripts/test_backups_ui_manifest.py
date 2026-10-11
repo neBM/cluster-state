@@ -90,7 +90,76 @@ def check_runtime(docs: list[dict]) -> None:
     assert not any(d.get("kind") in ["CronJob", "Secret", "Role", "RoleBinding"] for d in docs)
 
 
+def check_serving(docs: list[dict], outer: dict | None = None) -> None:
+    fa = one(docs, "Middleware", "backups-ui-role")["spec"]["forwardAuth"]
+    assert fa["address"] == "https://backups.brmartin.co.uk/oauth2/auth?allowed_groups=role%3Aoauth2-proxy%3Abackups-viewer"
+    assert fa["trustForwardHeader"] is False and fa["authRequestHeaders"] == ["Cookie"]
+    assert fa["tls"]["insecureSkipVerify"] is False
+    chain = one(docs, "Middleware", "backups-ui")["spec"]["chain"]["middlewares"]
+    assert chain == [{"name": "backups-ui-login"}, {"name": "backups-ui-role"}]
+    errors = one(docs, "Middleware", "backups-ui-login")["spec"]["errors"]
+    assert errors["status"] == ["401"] and "statusRewrites" not in errors
+    assert errors["query"] == "/oauth2/sign_in?rd={url}"
+    assert errors["service"] == {"name": "backups-ui-auth", "port": 443, "scheme": "https", "serversTransport": "backups-ui-auth", "passHostHeader": True}
+    transport = one(docs, "ServersTransport", "backups-ui-auth")["spec"]
+    assert transport["serverName"] == "backups.brmartin.co.uk" and transport["insecureSkipVerify"] is False
+    auth = one(docs, "Service", "backups-ui-auth")["spec"]
+    assert auth["type"] == "ClusterIP" and not auth.get("selector")
+    endpoints = one(docs, "EndpointSlice", "backups-ui-auth")
+    assert endpoints["endpoints"] == [{"addresses": ["192.168.1.5"], "conditions": {"ready": True}}]
+    assert one(docs, "Service", "backups-ui")["spec"]["type"] == "ClusterIP"
+    ingress = one(docs, "Ingress", "backups-ui")
+    assert ingress["metadata"]["annotations"]["traefik.ingress.kubernetes.io/router.middlewares"] == "default-backups-ui@kubernetescrd"
+    assert ingress["metadata"]["annotations"]["traefik.ingress.kubernetes.io/router.entrypoints"] == "websecure"
+    assert ingress["spec"]["rules"] == [{"host": "backups.brmartin.co.uk", "http": {"paths": [{"path": "/", "pathType": "Prefix", "backend": {"service": {"name": "backups-ui", "port": {"number": 9898}}}}]}}]
+    policy = one(docs, "CiliumNetworkPolicy", "backups-ui")["spec"]
+    assert policy["endpointSelector"] == {"matchLabels": {"app": "backups-ui"}}
+    assert policy["enableDefaultDeny"]["ingress"] is True and policy["enableDefaultDeny"]["egress"] is True
+    assert policy["egress"] == [] and not policy.get("egressDeny")
+    assert policy["ingress"] == [
+        {"fromEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "traefik", "k8s:app.kubernetes.io/name": "traefik", "k8s:app.kubernetes.io/instance": "traefik-traefik"}}], "toPorts": [{"ports": [{"port": "9898", "protocol": "TCP"}]}]},
+        {"fromEntities": ["host"], "toPorts": [{"ports": [{"port": "9898", "protocol": "TCP"}]}]},
+    ]
+    if outer is None:
+        path = ROOT / "apps/backups-ui/files/outer-traefik-backups.yaml"
+        assert path.is_file(), "isolated outer gateway fragment is missing"
+        outer = yaml.safe_load(path.read_text())
+    http = outer["http"]
+    assert set(http["routers"]) == set(http["services"]) == set(http["serversTransports"]) == {"backups-ui"}
+    assert http["routers"]["backups-ui"] == {"rule": "Host(`backups.brmartin.co.uk`)", "entryPoints": ["websecure"], "priority": 100, "service": "backups-ui", "tls": {}}
+    assert http["services"]["backups-ui"]["loadBalancer"] == {"servers": [{"url": "https://host.docker.internal:30443/"}], "serversTransport": "backups-ui@file", "passHostHeader": True}
+    assert http["serversTransports"]["backups-ui"] == {"serverName": "backups.brmartin.co.uk", "insecureSkipVerify": False}
+
+
 class BackupsUIContract(unittest.TestCase):
+    def test_serving_boundary_contract(self):
+        check_serving(render_backups_ui())
+
+    def test_serving_rejects_missing_role_attachment(self):
+        docs = copy.deepcopy(render_backups_ui())
+        one(docs, "Ingress", "backups-ui")["metadata"]["annotations"].pop("traefik.ingress.kubernetes.io/router.middlewares")
+        with self.assertRaises((AssertionError, KeyError)):
+            check_serving(docs)
+
+    def test_serving_rejects_login_on_role_denial(self):
+        docs = copy.deepcopy(render_backups_ui())
+        one(docs, "Middleware", "backups-ui-login")["spec"]["errors"]["status"] = ["401", "403"]
+        with self.assertRaises(AssertionError):
+            check_serving(docs)
+
+    def test_serving_rejects_alternate_storage_egress(self):
+        docs = copy.deepcopy(render_backups_ui())
+        one(docs, "CiliumNetworkPolicy", "backups-ui")["spec"]["egress"] = [{"toCIDR": ["192.168.1.0/24"]}]
+        with self.assertRaises(AssertionError):
+            check_serving(docs)
+
+    def test_serving_rejects_unverified_gateway_tls(self):
+        docs = render_backups_ui()
+        outer = yaml.safe_load((ROOT / "apps/backups-ui/files/outer-traefik-backups.yaml").read_text())
+        outer["http"]["serversTransports"]["backups-ui"]["insecureSkipVerify"] = True
+        with self.assertRaises(AssertionError):
+            check_serving(docs, outer)
+
     def test_runtime_storage_contract(self):
         check_runtime(render_backups_ui())
 

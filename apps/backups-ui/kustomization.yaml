@@ -8,3 +8,9 @@ resources:
 - persistentvolumeclaim-default-backups-ui-config.yaml
 - persistentvolumeclaim-default-backups-ui-restores.yaml
 - configmap-default-backups-ui-seed.yaml
+- middleware-default-backups-ui.yaml
+- service-default-backups-ui-auth.yaml
+- endpointslice-default-backups-ui-auth.yaml
+- serverstransport-default-backups-ui-auth.yaml
+- ingress-default-backups-ui.yaml
+- ciliumnetworkpolicy-default-backups-ui.yaml
