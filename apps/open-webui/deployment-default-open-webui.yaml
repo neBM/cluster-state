@@ -118,7 +118,7 @@ spec:
             memory: 2Gi
           requests:
             cpu: 25m
-            memory: 1280Mi
+            memory: 1024Mi
         startupProbe:
           httpGet:
             path: /health
