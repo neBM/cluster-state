@@ -13,7 +13,11 @@
     # Helper container resources.
     helper_cpu_request = "50m"
     helper_memory_request = "128Mi"
-    helper_memory_limit = "256Mi"
+    # Helper runs get_sources (git fetch/clone). index-pack memory scales with
+    # object count, not pack bytes: 256Mi OOMKilled checkout of the 48MiB /
+    # 3.2k-commit iris repo (exit 137 at "Fetching changes"). 1Gi fits the fetch
+    # with headroom; 1 job/node (hard anti-affinity) keeps node memory safe.
+    helper_memory_limit = "1Gi"
 
     # Applied to every injected and job-declared service (including Kubedock).
     # Existing service memory limits remain unchanged; do not silently cap DinD.
