@@ -161,7 +161,7 @@ def validate_pool_contract(configs, manager_requests, fixture):
         ):
             errors.append(f"{arch}: hard one-job-per-node isolation changed")
         if {key: k.get(key) for key in ("memory_request", "memory_limit", "helper_memory_request", "helper_memory_limit")} != {
-            "memory_request": "512Mi", "memory_limit": "6Gi", "helper_memory_request": "128Mi", "helper_memory_limit": "256Mi"
+            "memory_request": "512Mi", "memory_limit": "6Gi", "helper_memory_request": "128Mi", "helper_memory_limit": "1Gi"
         }:
             errors.append(f"{arch}: build/helper memory envelope changed")
         if k.get("service_memory_request") != "64Mi" or cpu_millicores(k.get("service_cpu_request", "0")) <= 0:
