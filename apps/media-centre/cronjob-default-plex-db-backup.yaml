@@ -221,9 +221,9 @@ spec:
                     exit 1
                   fi
 
-                  # Cleanup old backups (keep last 48 = 24 hours at 30-min intervals)
-                  cleanup_old_backups "library/" 48 || FAILED=1
-                  cleanup_old_backups "blobs/" 48 || FAILED=1
+                  # Cleanup old backups (keep last 14 daily backups = 2 weeks)
+                  cleanup_old_backups "library/" 14 || FAILED=1
+                  cleanup_old_backups "blobs/" 14 || FAILED=1
 
                   if [ "$FAILED" -eq 1 ]; then
                     echo "ERROR: Backup cleanup failed!"
@@ -271,6 +271,6 @@ spec:
                 secretName: plex-backup-s3
       ttlSecondsAfterFinished: 3600
       activeDeadlineSeconds: 1800
-  schedule: '*/30 * * * *'
+  schedule: '0 3 * * *'
   successfulJobsHistoryLimit: 3
   suspend: false
