@@ -1489,6 +1489,38 @@ class RetentionTests(RetentionFixture):
             with self.assertRaises(PermissionError):
                 r.open_ids(proc)
 
+    def test_persistent_fd_eacces_outside_roots_is_skipped(self):
+        # A fd whose stat() persistently EACCES but whose readlink target is
+        # provably outside every cleanup root cannot be a cache file (e.g. a
+        # torrent client's /data fd). The scan must skip it, not abort.
+        outside = self.base / 'data' / 'deleted.mkv'
+        proc, references = self.fd_owner(targets=[('25', outside)])
+        reference = references[0]
+        original = Path.stat
+        def denied(p, *args, **kwargs):
+            if p == reference:
+                raise PermissionError('persistent fd EACCES')
+            return original(p, *args, **kwargs)
+        with patch.object(Path, 'stat', denied), patch.object(r.time, "sleep", lambda _seconds: None):
+            ids = r.open_ids(proc, roots=(self.cache,))
+        self.assertIsInstance(ids, set)  # completed without abort
+
+    def test_persistent_fd_eacces_inside_roots_still_aborts(self):
+        # Safety fence preserved: an unreadable fd whose target IS under a cleanup
+        # root could be an in-use cache file, so the scan must still abort.
+        inside = self.cache / 'busyfile'
+        inside.write_text('x')
+        proc, references = self.fd_owner(targets=[('25', inside)])
+        reference = references[0]
+        original = Path.stat
+        def denied(p, *args, **kwargs):
+            if p == reference:
+                raise PermissionError('persistent fd EACCES')
+            return original(p, *args, **kwargs)
+        with patch.object(Path, 'stat', denied), patch.object(r.time, "sleep", lambda _seconds: None):
+            with self.assertRaises(PermissionError):
+                r.open_ids(proc, roots=(self.cache,))
+
     def mount_owner(self, pid='self', mountpoint='/', device=None):
         proc = self.base / 'proc'
         owner = proc / pid
