@@ -249,6 +249,28 @@ def mount_ids(device, proc=Path('/proc')):
     return result
 
 
+FD_SCAN_ATTEMPTS = 3
+FD_SCAN_BACKOFF = 0.05
+
+
+def stat_reference(reference, attempts=FD_SCAN_ATTEMPTS, backoff=FD_SCAN_BACKOFF):
+    """stat() one /proc reference, retrying only transient EACCES from fd churn.
+
+    A live process (e.g. a busy torrent client) churns its fd table, so an
+    individual /proc/<pid>/fd entry can momentarily readlink EACCES even to a
+    privileged root reader. Retry a bounded number of times so that race
+    resolves instead of aborting the whole GC. A PermissionError that survives
+    every attempt still propagates: an incomplete scan is unsafe.
+    """
+    for attempt in range(1, attempts + 1):
+        try:
+            return reference.stat()
+        except PermissionError:
+            if attempt == attempts:
+                raise
+            time.sleep(backoff)
+
+
 def open_ids(proc=Path('/proc')):
     """stat() resolves bind/path aliases to device+inode, not pathname strings."""
     result = set()
@@ -259,12 +281,13 @@ def open_ids(proc=Path('/proc')):
             references = [process / 'cwd', *list((process / 'fd').iterdir())]
             for reference in references:
                 try:
-                    result.add(identity(reference.stat()))
+                    result.add(identity(stat_reference(reference)))
                 except (FileNotFoundError, ProcessLookupError):
                     pass
         except (FileNotFoundError, ProcessLookupError):
             pass
-        # PermissionError deliberately propagates: an incomplete scan is unsafe.
+        # A PermissionError surviving bounded retries still propagates:
+        # an incomplete scan is unsafe.
     return result
 
 

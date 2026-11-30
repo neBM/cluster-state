@@ -1441,6 +1441,54 @@ class RetentionTests(RetentionFixture):
         finally:
             os.chdir(previous)
 
+    def fd_owner(self, pid='21610', targets=()):
+        proc = self.base / 'proc'
+        owner = proc / pid
+        fd = owner / 'fd'
+        fd.mkdir(parents=True, exist_ok=True)
+        (owner / 'cwd').mkdir(exist_ok=True)
+        references = []
+        for name, target in targets:
+            reference = fd / name
+            reference.symlink_to(target)
+            references.append(reference)
+        return proc, references
+
+    def test_transient_fd_permission_error_retries_then_succeeds(self):
+        # A live process (e.g. qbittorrent-nox) churns its fd table: one fd
+        # readlink transiently EACCES even for a root reader. One retry resolves.
+        path = self.candidate(self.cache, 'busy', 40)
+        opened_file = path / 'nested/data'
+        proc, references = self.fd_owner(targets=[('25', opened_file)])
+        reference = references[0]
+        original = Path.stat
+        calls = []
+        def flaky(p, *args, **kwargs):
+            if p == reference:
+                calls.append(p)
+                if len(calls) == 1:
+                    raise PermissionError('transient fd churn')
+            return original(p, *args, **kwargs)
+        with patch.object(Path, 'stat', flaky), patch.object(r.time, "sleep", lambda _seconds: None):
+            ids = r.open_ids(proc)
+        self.assertEqual(calls, [reference, reference])
+        self.assertIn(r.identity(opened_file.stat()), ids)
+
+    def test_persistent_fd_permission_error_still_aborts(self):
+        # Preserve the safety fence: an fd still unreadable after all bounded
+        # retries must still abort the whole scan (an incomplete scan is unsafe).
+        proc, references = self.fd_owner(targets=[('25', self.cache / 'plain')])
+        (self.cache / 'plain').write_text('x')
+        reference = references[0]
+        original = Path.stat
+        def denied(p, *args, **kwargs):
+            if p == reference:
+                raise PermissionError('persistent fd churn')
+            return original(p, *args, **kwargs)
+        with patch.object(Path, 'stat', denied), patch.object(r.time, "sleep", lambda _seconds: None):
+            with self.assertRaises(PermissionError):
+                r.open_ids(proc)
+
     def mount_owner(self, pid='self', mountpoint='/', device=None):
         proc = self.base / 'proc'
         owner = proc / pid
