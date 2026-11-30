@@ -271,9 +271,10 @@ def stat_reference(reference, attempts=FD_SCAN_ATTEMPTS, backoff=FD_SCAN_BACKOFF
             time.sleep(backoff)
 
 
-def open_ids(proc=Path('/proc')):
+def open_ids(proc=Path('/proc'), roots=()):
     """stat() resolves bind/path aliases to device+inode, not pathname strings."""
     result = set()
+    root_paths = tuple(os.fspath(root).rstrip('/') for root in roots)
     for process in proc.iterdir():
         if not process.name.isdecimal():
             continue
@@ -284,10 +285,26 @@ def open_ids(proc=Path('/proc')):
                     result.add(identity(stat_reference(reference)))
                 except (FileNotFoundError, ProcessLookupError):
                     pass
+                except PermissionError:
+                    # stat() follows the fd into its target, which can be a
+                    # persistent EACCES for a fd into a filesystem this Pod may
+                    # not traverse (e.g. a torrent client's /data). Such a file
+                    # cannot be one of our cleanup caches, so resolve the link
+                    # and skip the fd only when it is provably outside every
+                    # cleanup root. A reference that could be a cache file, or
+                    # whose target cannot even be read, still refuses.
+                    try:
+                        target = os.readlink(reference)
+                    except OSError:
+                        raise
+                    if root_paths and not any(
+                        target == root or target.startswith(root + '/')
+                        for root in root_paths
+                    ):
+                        continue
+                    raise
         except (FileNotFoundError, ProcessLookupError):
             pass
-        # A PermissionError surviving bounded retries still propagates:
-        # an incomplete scan is unsafe.
     return result
 
 
@@ -565,7 +582,7 @@ def main():
     # Replace hostPID observation with the same host /proc mounted read-only.
     # Python stays private PID1 so all-container termination includes UV retirement.
     retain(ROOTS, execute=sys.argv[1:] == ['--execute'], gate=gate,
-           opened=lambda: open_ids(HOST_PROC),
+           opened=lambda: open_ids(HOST_PROC, roots=tuple(root for root, _ in ROOTS)),
            mounts=lambda: mount_ids(ROOTS[0][0].lstat().st_dev, HOST_PROC))
 
 
