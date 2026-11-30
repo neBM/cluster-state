@@ -1021,6 +1021,86 @@ class AdmissionTests(unittest.TestCase):
             self.coordinate()  # Previous restoration holder still Running.
         self.assertEqual(len(self.gl.puts), 2)
 
+    def test_stale_dead_holder_is_reaped_and_admission_proceeds(self):
+        # A clean restore reaches DONE with a recorded restoration holder. If the
+        # recovery Job TTLs/deletes its Pod before retirement, terminal() reports
+        # a 404 as unretired and admission refuses forever. The independent
+        # recovery loop must reap such a provably-gone holder and advance to
+        # clean IDLE so the next admission cycle proceeds.
+        self.coordinate()                    # ADMITTED (worker granted, unclaimed)
+        self.finish('coord')
+        self.clock = self.slot + 1801
+        self.recover()                       # -> DONE, holder = recovery Pod
+        self.assertEqual(self.state()['phase'], 'DONE')
+        self.assertIsNotNone(self.state()['operation']['holder'])
+        # Recovery Pod is provably gone (Job TTL'd/deleted after clean restore).
+        self.api.snapshot = [p for p in self.api.snapshot if p['metadata']['name'] != 'recovery']
+        self.recover()                       # reaps the absent holder -> clean IDLE
+        state = self.state()
+        self.assertEqual(state['phase'], 'IDLE')
+        self.assertIsNone(state['operation'])
+        # Admission now proceeds at the next hourly slot instead of refusing.
+        self.clock = self.slot + 3600 + 10
+        stamp = a.dt.datetime.fromtimestamp(self.slot + 3600, a.dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+        self.api.jobs['coord-job']['metadata']['annotations'][
+            'batch.kubernetes.io/cronjob-scheduled-timestamp'] = stamp
+        self.hourly_worker_slot(self.slot + 3600)
+        state = self.state()
+        state['heartbeat'] = self.clock
+        self.save(state)
+        self.coordinate()                    # proceeds: no 'holder not retired' refusal
+        self.assertEqual(self.state()['operation']['slot'], self.slot + 3600)
+
+    def test_live_restoration_holder_is_not_reaped(self):
+        # A holder that is still present and Running could still be live; it must
+        # never be reaped, and admission must keep refusing until it retires.
+        self.coordinate()
+        self.finish('coord')
+        self.clock = self.slot + 1801
+        self.recover()                       # -> DONE, holder = recovery Pod (Running)
+        self.assertEqual(self.state()['phase'], 'DONE')
+        self.assertIsNotNone(self.state()['operation']['holder'])
+        self.recover()                       # holder still present/Running: no reap
+        self.assertEqual(self.state()['phase'], 'DONE')
+        self.assertIsNotNone(self.state()['operation'])
+        self.clock = self.slot + 3600 + 10
+        stamp = a.dt.datetime.fromtimestamp(self.slot + 3600, a.dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+        self.api.jobs['coord-job']['metadata']['annotations'][
+            'batch.kubernetes.io/cronjob-scheduled-timestamp'] = stamp
+        state = self.state()
+        state['heartbeat'] = self.clock
+        self.save(state)
+        with self.assertRaisesRegex(a.Refuse, 'previous restoration holder not retired'):
+            self.coordinate()
+
+    def test_stale_holder_reap_is_gated_to_terminal_done_phase(self):
+        # Reaping is gated on the terminal DONE phase: a gone holder never lets a
+        # non-terminal operation skip its restore to clean IDLE, and a present
+        # holder is never reaped even in DONE.
+        snapshot = a.snapshot_all(self.api)
+        base = {'schema': 1, 'runner': 2, 'uid': 'state-uid', 'policy': self.policy,
+                'heartbeat': self.clock, 'phase': 'DONE', 'gc_holder': None,
+                'operation': a.new_operation(self.slot, self.me, self.policy)}
+        base['operation']['holder'] = self.rec
+        base['operation']['write'], base['operation']['restored'] = 'none', True
+        gone = [p for p in snapshot if p['metadata']['name'] != 'recovery']
+        other_phases = ('PAUSE_INTENT', 'DRAINING', 'ADMITTED', 'CLAIMED', 'CLOSING', 'RESTORING')
+        for phase in other_phases:
+            probe = copy.deepcopy(base)
+            probe['phase'] = phase
+            self.assertFalse(a.reap_stale_holder(probe, gone))
+            self.assertEqual(probe['phase'], phase)
+            self.assertIsNotNone(probe['operation'])
+        # Present (Running) holder in terminal DONE is not reaped.
+        live = copy.deepcopy(base)
+        self.assertFalse(a.reap_stale_holder(live, snapshot))
+        self.assertEqual(live['phase'], 'DONE')
+        # Absent holder in terminal DONE is reaped to clean IDLE.
+        done = copy.deepcopy(base)
+        self.assertTrue(a.reap_stale_holder(done, gone))
+        self.assertEqual(done['phase'], 'IDLE')
+        self.assertIsNone(done['operation'])
+
 
 class AdmissionBootstrapTests(unittest.TestCase):
     def test_independent_recovery_entrypoint_exists(self):

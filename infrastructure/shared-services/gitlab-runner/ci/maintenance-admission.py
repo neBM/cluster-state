@@ -300,6 +300,41 @@ def retire_gc(state, snapshot):
     return state['gc_holder'] is None
 
 
+def holder_gone(snapshot, ident):
+    """True only when the referenced Pod is absent from an authoritative snapshot.
+
+    terminal() deliberately treats a 404 as *unproven* retirement, so a holder
+    whose backing Job TTL'd/deleted leaves admission refusing forever. A
+    completed DONE operation is itself proof that the restore finished
+    (restored=true, write=none, enforced by validate), so an absent holder can
+    be reaped safely. A present Pod -- Running, Pending or even terminal -- is
+    never treated as gone here, preserving the live-holder and DONE semantics.
+    """
+    return not any(p['metadata']['namespace'] == ident['namespace']
+                   and p['metadata']['name'] == ident['name']
+                   and p['metadata']['uid'] == ident['uid'] for p in snapshot)
+
+
+def reap_stale_holder(state, snapshot):
+    """Retire a dead restoration holder on a completed (DONE) operation.
+
+    Un-wedges admission after a clean restore whose recovery holder was TTL'd
+    or deleted before retirement: terminal() reports the 404 as unretired and
+    the admission guard refuses indefinitely. Only the terminal DONE phase
+    qualifies -- a vanished holder never lets a non-terminal operation skip its
+    restore -- and only a provably gone holder is reaped, so a holder that could
+    still be live is never retired. Returns True when state was mutated to the
+    clean idle baseline so the caller can persist it.
+    """
+    op = state['operation']
+    if state['phase'] != 'DONE' or op is None or op['holder'] is None:
+        return False
+    if not holder_gone(snapshot, op['holder']):
+        return False
+    state['phase'], state['operation'] = 'IDLE', None
+    return True
+
+
 def gc_claim(store, me, gate, now=time.time, sleep=time.sleep):
     require(me['namespace'] == WORKER_NAMESPACE, 'wrong GC namespace')
     own = next((p for p in pods(store.api, WORKER_NAMESPACE) if pod_identity(p) == me), None)
@@ -483,6 +518,10 @@ def recover(store, gitlab, me, now=time.time):
             if now() >= state['gc_holder']['claimed_at'] + 2700:
                 alert(store, cm, state, 'GC-retirement-horizon-exceeded')
             return
+        store.save(cm, state)
+        cm, state = store.read()
+    if (state['phase'] == 'DONE' and state['operation'] is not None
+            and reap_stale_holder(state, snapshot_all(store.api))):
         store.save(cm, state)
         cm, state = store.read()
     if state['phase'] in {'IDLE', 'DONE'}:
