@@ -1140,6 +1140,20 @@ class RetentionFixture(unittest.TestCase):
         return output.getvalue()
 
 class RetentionTests(RetentionFixture):
+    def test_go_gopath_tool_dir_protected_but_build_and_module_caches_reclaimable(self):
+        # go-go<ver> holds the GOPATH/bin required tools (gocover-cobertura,
+        # gotestsum, govulncheck). It must survive age/capacity retention even
+        # past the 30-day cache horizon, while the build and module caches stay
+        # reclaimable (a rebuild is acceptable; losing the tools is not).
+        tool = self.candidate(self.cache, 'go-go1.26.11', 40)
+        build = self.candidate(self.cache, 'go-build-go1.26.11', 40)
+        mod = self.candidate(self.cache, 'gomod', 40)
+        self.run_retention(execute=True, used=lambda _: 50)
+        self.assertTrue((tool / 'nested/data').exists(),
+                        'go-go<ver> GOPATH tool dir must be retained (>30d mtime)')
+        self.assertFalse(build.exists(), 'go build cache must remain reclaimable')
+        self.assertFalse(mod.exists(), 'go module cache must remain reclaimable')
+
     def test_age_uses_newest_descendant_file_not_directory(self):
         stale = self.candidate(self.builds, 'stale', 8)
         fresh = self.candidate(self.cache, 'fresh', 40)
