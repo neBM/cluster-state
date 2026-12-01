@@ -1140,19 +1140,18 @@ class RetentionFixture(unittest.TestCase):
         return output.getvalue()
 
 class RetentionTests(RetentionFixture):
-    def test_go_gopath_tool_dir_protected_but_build_and_module_caches_reclaimable(self):
-        # go-go<ver> holds the GOPATH/bin required tools (gocover-cobertura,
-        # gotestsum, govulncheck). It must survive age/capacity retention even
-        # past the 30-day cache horizon, while the build and module caches stay
-        # reclaimable (a rebuild is acceptable; losing the tools is not).
+    def test_no_tool_namespace_pinned_go_dirs_reclaimable_by_age(self):
+        # The reclaimer pins nothing: every cache dir — including the Go GOPATH
+        # that holds installed tools — is reclaimable by age, and jobs rebuild
+        # what they need (CI `command -v <tool> || go install ...`, version-scoped
+        # GOPATH). Always-required tools belong in the build image, not here.
         tool = self.candidate(self.cache, 'go-go1.26.11', 40)
         build = self.candidate(self.cache, 'go-build-go1.26.11', 40)
         mod = self.candidate(self.cache, 'gomod', 40)
         self.run_retention(execute=True, used=lambda _: 50)
-        self.assertTrue((tool / 'nested/data').exists(),
-                        'go-go<ver> GOPATH tool dir must be retained (>30d mtime)')
-        self.assertFalse(build.exists(), 'go build cache must remain reclaimable')
-        self.assertFalse(mod.exists(), 'go module cache must remain reclaimable')
+        self.assertFalse(tool.exists(), 'go-go GOPATH is a reclaimable cache')
+        self.assertFalse(build.exists(), 'go build cache is reclaimable')
+        self.assertFalse(mod.exists(), 'go module cache is reclaimable')
 
     def test_age_uses_newest_descendant_file_not_directory(self):
         stale = self.candidate(self.builds, 'stale', 8)
@@ -1884,10 +1883,10 @@ class UVTests(RetentionFixture):
                 self.run_retention(execute=True, used=lambda _: 80)
             native.assert_called_once()
 
-    def test_native_argv_success_and_protected_namespaces(self):
+    def test_native_argv_success_and_tool_namespaces_reclaimed(self):
         root = self.uv(links=True)
-        protected = [self.candidate(self.cache, name, 40) for name in
-                     ('bun', 'cargo', 'tools', 'python')]
+        aged = [self.candidate(self.cache, name, 40) for name in
+                ('bun', 'cargo', 'tools', 'python')]
         def native(argv):
             self.assertEqual(argv, ['/usr/local/bin/uv', '--no-config', '--offline',
                                    '--no-python-downloads', 'cache', 'clean', '--cache-dir', str(root)])
@@ -1895,7 +1894,11 @@ class UVTests(RetentionFixture):
             return 0, b''
         with patch.object(r, 'qualify_uv', return_value=None), patch.object(r, 'owned_uv', native):
             self.run_retention(execute=True, used=lambda _: 80 if (root / 'archive-v0/data').exists() else 65)
-        self.assertTrue(all((p / 'nested/data').exists() for p in protected))
+        # No namespace is pinned: aged tool/runtime dirs are reclaimed like any
+        # other cache entry...
+        self.assertTrue(all(not (p / 'nested/data').exists() for p in aged))
+        # ...and the native UV clean still removes the UV cache payload.
+        self.assertFalse((root / 'archive-v0/data').exists())
 
     def test_native_absent_failure_timeout_insufficient_and_reserve(self):
         with patch.object(r, 'qualify_uv', self.fail), patch.object(r, 'owned_uv', self.fail):

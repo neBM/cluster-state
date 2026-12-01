@@ -500,17 +500,12 @@ def retain(roots, *, execute=False, now=None, used=usage, available=free_bytes,
     for (root, days), st in zip(roots, root_stats):
         for path in sorted(root.iterdir()):
             if path == UV_ROOT:
-                continue  # UV owns this class, even without links; never Python age/capacity deletion.
-            if root == UV_ROOT.parent and (
-                    path.name in {'bun', 'cargo', 'tools', 'python', 'managed-python', 'uv-tools', 'uv-python'}
-                    or re.fullmatch(r'go-go[0-9][0-9.]*', path.name)):
-                # Retained tool/runtime namespaces are not newly reclaimable.
-                # go-go<ver> is the Go GOPATH holding required CI tool binaries
-                # (gocover-cobertura, gotestsum, govulncheck) under bin/. It must
-                # never be reclaimed by age or capacity pressure — losing it breaks
-                # coverage/tests on this node while the build/module caches
-                # (go-build-*, gomod, gobuild) remain reclaimable.
-                continue
+                continue  # UV owns this class via native clean; never Python age/capacity deletion.
+            # No hardcoded tool/runtime namespace is pinned here. The cache is
+            # uniformly reclaimable by age/capacity: anything a job needs is
+            # rebuilt on demand (CI does `command -v <tool> || go install ...`
+            # with a version-scoped GOPATH). Tools that are always required must
+            # be baked into the toolchain image, never defended in this cache.
             try:
                 if not stat.S_ISDIR(path.lstat().st_mode):
                     raise Refuse(f'candidate is not an ordinary directory: {path}')
