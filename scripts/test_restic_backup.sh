@@ -276,7 +276,7 @@ class ResticManifests(unittest.TestCase):
     def test_jobs_share_writable_repository_without_hostname_pinning(self):
         for suffix, memory, limit, schedule, script in (
             ("critical-pvc-backup", "512Mi", "2Gi", "0 3 * * *", "backup-critical-pvc.sh"),
-            ("repo-maintenance", "256Mi", "1Gi", "0 7 * * 0", "maintenance.sh"),
+            ("repo-maintenance", "256Mi", "3Gi", "0 7 * * 0", "maintenance.sh"),
         ):
             with self.subTest(job=suffix):
                 cronjob = restic["CronJob", "restic-" + suffix]["spec"]
