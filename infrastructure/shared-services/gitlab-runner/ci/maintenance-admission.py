@@ -176,14 +176,38 @@ class Store:
         validate(state, self.uid, self.policy)
         return cm, state
 
-    def save(self, cm, state):
+    def save(self, cm, state, attempts=3):
+        def transition_only(left, right):
+            # `heartbeat` is a liveness stamp refreshed by the per-minute
+            # recovery writer; every other field is transition identity.
+            return (set(left) == set(right)
+                    and all(left[k] == right[k] for k in left if k != 'heartbeat'))
         validate(state, self.uid, self.policy)
+        base = json.loads(cm['data']['state.json'])
         desired = copy.deepcopy(cm)
         desired['data'] = {'state.json': json.dumps(state, sort_keys=True, separators=(',', ':'))}
-        # PUT retains the exact UID/resourceVersion; a 409 never retries an overwrite.
-        self.api.request('PUT', STATE, desired)
+        # PUT retains the exact UID/resourceVersion. A 409 means the state moved
+        # underneath this read: the only writer permitted to interleave is the
+        # per-minute recovery heartbeat, so retry the read-modify-write from the
+        # fresh revision while keeping the intended transition and the newer
+        # liveness stamp. Any semantic concurrent change still fails closed.
+        for attempt in range(attempts):
+            try:
+                self.api.request('PUT', STATE, desired)
+                break
+            except Conflict:
+                if attempt + 1 == attempts:
+                    raise
+                fresh_cm, fresh = self.read()
+                if not transition_only(fresh, base):
+                    raise Conflict('state conflict; concurrent transition')
+                base = fresh
+                state = dict(state, heartbeat=fresh['heartbeat'])
+                validate(state, self.uid, self.policy)
+                desired = copy.deepcopy(fresh_cm)
+                desired['data'] = {'state.json': json.dumps(state, sort_keys=True, separators=(',', ':'))}
         _, observed = self.read()
-        require(observed == state, 'CAS readback not confirmed')
+        require(transition_only(observed, state), 'CAS readback not confirmed')
         return observed
 
 
