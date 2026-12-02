@@ -732,6 +732,47 @@ class AdmissionTests(unittest.TestCase):
             self.store.save(cm, stale)
         self.assertIsNone(self.state()['gc_holder'])
 
+    def heartbeat_race(self, **changes):
+        """Persist a concurrent recovery heartbeat, retaining the same schema."""
+        concurrent = json.loads(self.api.cm['data']['state.json'])
+        concurrent['heartbeat'] = self.clock + 30
+        concurrent.update(changes)
+        self.api.cm['metadata']['resourceVersion'] = str(
+            int(self.api.cm['metadata']['resourceVersion']) + 1)
+        self.api.cm['data']['state.json'] = json.dumps(concurrent)
+
+    def test_heartbeat_only_race_retries_state_transition(self):
+        cm, state = self.store.read()
+        self.heartbeat_race()
+        state['phase'] = 'ALERT'
+        saved = self.store.save(cm, state)
+        self.assertEqual(saved['phase'], 'ALERT')
+        self.assertEqual(saved['heartbeat'], self.clock + 30)
+        self.assertEqual(self.state()['phase'], 'ALERT')
+
+    def test_semantic_race_still_refuses_without_overwrite(self):
+        who = self.add_gc()
+        cm, state = self.store.read()
+        self.heartbeat_race(gc_holder={'identity': who, 'claimed_at': self.clock})
+        state['phase'] = 'ALERT'
+        with self.assertRaises(a.Conflict):
+            self.store.save(cm, state)
+        self.assertEqual(self.state()['phase'], 'IDLE')
+        self.assertEqual(self.state()['gc_holder']['identity'], who)
+
+    def test_repeated_heartbeat_races_are_bounded_and_refuse(self):
+        cm, state = self.store.read()
+        state['phase'] = 'ALERT'
+        original = self.api.request
+        def always_raced(method, path, body=None):
+            if method == 'PUT' and path == a.STATE:
+                self.heartbeat_race()
+                raise a.Conflict('fixture CAS')
+            return original(method, path, body)
+        with patch.object(self.api, 'request', always_raced), self.assertRaises(a.Conflict):
+            self.store.save(cm, state)
+        self.assertEqual(self.state()['phase'], 'IDLE')
+
     def test_idle_unknown_gc_has_bounded_warning_and_strict_schema(self):
         who = self.add_gc()
         self.claim_gc(who)
