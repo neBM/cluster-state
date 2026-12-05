@@ -1,9 +1,7 @@
 apiVersion: v1
 data:
   daemon.json: |-
-    {
-      "insecure-registries": ["registry.brmartin.co.uk:443"]
-    }
+    {}
 immutable: false
 kind: ConfigMap
 metadata:

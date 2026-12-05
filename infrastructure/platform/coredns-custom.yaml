@@ -1,0 +1,24 @@
+# CoreDNS custom overrides (k3s imports the *.override / *.server keys).
+# Managed in GitOps so the in-cluster registry name resolves to the Cilium
+# Gateway (TLS termination) instead of the retired plaintext internal service.
+# prune: Disabled so removing this from Git never deletes the live configmap
+# out from under CoreDNS; ssa: Merge so we don't fight any bootstrap writer.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: coredns-custom
+  namespace: kube-system
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: Disabled
+    kustomize.toolkit.fluxcd.io/ssa: Merge
+data:
+  consul.server: |
+    consul:53 {
+      errors
+      cache 30
+      forward . 192.168.1.5:8600 192.168.1.6:8600 192.168.1.7:8600
+    }
+  mail-internal.override: |
+    rewrite name mail.brmartin.co.uk postfix.default.svc.cluster.local
+  registry-internal.override: |
+    rewrite name registry.brmartin.co.uk cilium-gateway-registry-gateway.default.svc.cluster.local

@@ -45,7 +45,7 @@ CLUSTER_SCOPED = {
     "Bucket", "BucketAccessClass", "BucketClass", "ClusterIssuer", "ClusterRole",
     "ClusterRoleBinding", "CSIDriver", "CustomResourceDefinition", "DeviceClass",
     "MutatingWebhookConfiguration", "Namespace", "Node", "PersistentVolume",
-    "StorageClass", "ValidatingWebhookConfiguration",
+    "StorageClass", "ValidatingWebhookConfiguration", "GatewayClass",
 }
 OFFLINE_ENV = {**os.environ, "KUBECONFIG": os.devnull}
 
