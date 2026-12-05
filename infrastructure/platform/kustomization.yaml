@@ -14,3 +14,4 @@ resources:
 - hermes-observer-access
 - cilium-config.yaml
 - cilium-node-selector-labels.yaml
+- cilium
