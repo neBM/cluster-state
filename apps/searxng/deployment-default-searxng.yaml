@@ -40,7 +40,7 @@ spec:
         - name: SEARXNG_BASE_URL
           value: https://searx.brmartin.co.uk
         - name: SEARXNG_VALKEY_URL
-          value: valkey://ollama-valkey.service.consul/1
+          value: valkey://valkey.default.svc.cluster.local:6379/1
         image: docker.io/searxng/searxng
         imagePullPolicy: IfNotPresent
         livenessProbe:

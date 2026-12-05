@@ -12,12 +12,6 @@ metadata:
     kustomize.toolkit.fluxcd.io/prune: Disabled
     kustomize.toolkit.fluxcd.io/ssa: Merge
 data:
-  consul.server: |
-    consul:53 {
-      errors
-      cache 30
-      forward . 192.168.1.5:8600 192.168.1.6:8600 192.168.1.7:8600
-    }
   mail-internal.override: |
     rewrite name mail.brmartin.co.uk postfix.default.svc.cluster.local
   registry-internal.override: |
