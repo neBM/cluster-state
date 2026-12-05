@@ -1,0 +1,58 @@
+# Brings the Cilium CNI under Flux GitOps by ADOPTING the existing
+# manually-installed Helm release (`cilium`, stored as
+# sh.helm.release.v1.cilium.* in kube-system). The HelmRelease lives in
+# kube-system with releaseName=cilium so Flux's helm-controller finds and takes
+# over the existing release; `values` reproduce the exact user overrides from
+# `helm get values cilium` so the adopt is a no-op upgrade (no CNI churn).
+#
+# Extra cilium-config keys (enable-l7-proxy, node-selector-labels, node-labels)
+# are still supplied by cilium-config.yaml / cilium-node-selector-labels.yaml
+# via Flux SSA-merge — unchanged here.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: cilium
+  namespace: kube-system
+spec:
+  interval: 30m
+  releaseName: cilium
+  targetNamespace: kube-system
+  chart:
+    spec:
+      chart: cilium
+      version: 1.18.17
+      sourceRef:
+        kind: HelmRepository
+        name: cilium
+        namespace: kube-system
+      interval: 1h
+  install:
+    crds: Create
+    remediation:
+      retries: 0
+  upgrade:
+    crds: Skip
+    remediation:
+      retries: 0
+      strategy: rollback
+  values:
+    bpf:
+      masquerade: true
+    cluster:
+      name: default
+    hubble:
+      enabled: true
+      relay:
+        enabled: true
+      ui:
+        enabled: true
+    ipam:
+      operator:
+        clusterPoolIPv4PodCIDRList: 10.42.0.0/16
+    k8sServiceHost: 127.0.0.1
+    k8sServicePort: 6443
+    kubeProxyReplacement: true
+    operator:
+      replicas: 1
+    routingMode: tunnel
+    tunnelProtocol: vxlan
