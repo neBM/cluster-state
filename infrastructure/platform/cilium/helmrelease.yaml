@@ -40,6 +40,8 @@ spec:
       masquerade: true
     cluster:
       name: default
+    gatewayAPI:
+      enabled: true
     hubble:
       enabled: true
       relay:
