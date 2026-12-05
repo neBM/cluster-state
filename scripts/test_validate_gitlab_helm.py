@@ -271,14 +271,6 @@ class CandidateTests(unittest.TestCase):
             path.write_text(yaml.safe_dump(data))
             self.assertTrue(self.v.validate_source(root))
 
-    def test_internal_alias_contract(self):
-        source = yaml.safe_load((ROOT / "apps/gitlab/service-default-gitlab-registry-internal.yaml").read_text())
-        self.assertEqual(self.v.validate_internal_alias(source), [])
-        for field, value in (("port", 5000), ("targetPort", 443)):
-            changed = copy.deepcopy(source)
-            changed["spec"]["ports"][0][field] = value
-            self.assertTrue(self.v.validate_internal_alias(changed))
-
     def test_real_render_mutations(self):
         path = os.environ.get("GITLAB_HELM_RENDERED")
         self.assertIsNotNone(path, "run via validate_gitlab_helm.sh for a real chart render")

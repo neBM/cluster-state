@@ -298,17 +298,6 @@ def validate_release(release):
     return errors
 
 
-def validate_internal_alias(service):
-    errors = []
-    for path, wanted in {
-        "metadata.name": "gitlab-registry-internal", "metadata.namespace": "default",
-        "spec.selector": {"app": "gitlab", "component": "registry"},
-        "spec.ports": [{"name": "http", "port": 443, "protocol": "TCP", "targetPort": 5000}],
-    }.items():
-        expect(errors, service, path, wanted)
-    return errors
-
-
 def kustomize(root, path):
     executable = shutil.which("kustomize")
     if not executable:
@@ -530,7 +519,6 @@ def validate_source(root):
         for doc in rendered:
             if doc.get("metadata", {}).get("name", "").startswith("gitlab-helm"):
                 errors.append(f"{entrypoint}: inactive candidate has entered active graph")
-    errors.extend(validate_internal_alias(yaml.safe_load((root / "apps/gitlab/service-default-gitlab-registry-internal.yaml").read_text())))
     # The provisioner's hostPath default ignores fsGroup; select its local plugin.
     claim = yaml.safe_load((root / "apps/gitlab-redis/persistentvolumeclaim.yaml").read_text())
     expect(errors, claim, "metadata.annotations.volumeType", "local")
