@@ -3,3 +3,9 @@ kind: Kustomization
 resources:
   - helmrepository.yaml
   - helmrelease.yaml
+  # Cilium ships no CRDs in its helm chart; the gateway CRDs are normally applied
+  # out-of-band by the `cilium` CLI. Bring them under GitOps here (pinned to
+  # Cilium 1.18.17) so the Gateway API dataplane (CiliumEnvoyConfig) + internal
+  # GatewayClass config exist. Bump these in lockstep with the chart version.
+  - crds/ciliumenvoyconfigs.yaml
+  - crds/ciliumgatewayclassconfigs.yaml
