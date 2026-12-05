@@ -15,6 +15,7 @@ resources:
 - deployment-default-gitlab-webservice.yaml
 - ingressroute-default-gitlab.yaml
 - ingressroute-default-gitlab-registry.yaml
+- gateway-registry.yaml
 - persistentvolumeclaim-default-gitlab-registry-sw.yaml
 - persistentvolumeclaim-default-gitlab-repositories-sw.yaml
 - persistentvolumeclaim-default-gitlab-shared-sw.yaml
@@ -23,7 +24,6 @@ resources:
 - service-default-gitlab-kas.yaml
 - service-default-gitlab-redis.yaml
 - service-default-gitlab-registry.yaml
-- service-default-gitlab-registry-internal.yaml
 - service-default-gitlab-webservice.yaml
 - service-default-gitlab-workhorse.yaml
 - job-default-gitlab-migrations.yaml

@@ -1,6 +1,6 @@
 apiVersion: v1
 data:
-  registries.conf: "# In-cluster registry bypass: CoreDNS rewrites registry.brmartin.co.uk to the\n# internal registry service (port 443 → 5000). The insecure flag makes buildah\n# use plain HTTP on :443 instead of TLS, connecting directly to the registry\n# pod without Traefik or TLS overhead.\n[[registry]]\nlocation = \"registry.brmartin.co.uk\"\ninsecure = true\n"
+  registries.conf: "# In-cluster registry TLS: CoreDNS rewrites registry.brmartin.co.uk to the Cilium Gateway, which terminates TLS with the public Let's Encrypt wildcard (*.brmartin.co.uk). Tools use HTTPS and verify against the system trust store (no insecure flags).\n[[registry]]\nlocation = \"registry.brmartin.co.uk\"\n"
 immutable: false
 kind: ConfigMap
 metadata:
