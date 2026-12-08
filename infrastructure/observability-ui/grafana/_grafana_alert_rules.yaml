@@ -658,7 +658,7 @@ groups:
                 datasource:
                     type: prometheus
                     uid: prometheus
-                expr: sum by(instance, kubernetes_name, kubernetes_namespace, collection) (SeaweedFS_volumeServer_read_only_volumes{job="kubernetes-service-endpoints",kubernetes_name="seaweedfs-volume",kubernetes_namespace="default",type="IsReadOnly"})
+                expr: sum by(instance, kubernetes_name, kubernetes_namespace, collection) (SeaweedFS_volumeServer_read_only_volumes{job="kubernetes-service-endpoints",kubernetes_name="seaweedfs-volume",kubernetes_namespace="default",type="IsReadOnly",collection!="loki"})
                 instant: true
                 intervalMs: 1000
                 maxDataPoints: 43200
