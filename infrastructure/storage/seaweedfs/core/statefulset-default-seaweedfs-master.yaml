@@ -45,6 +45,7 @@ spec:
         - -port=9333
         - -port.grpc=19333
         - -defaultReplication=000
+        - -garbageThreshold=0.05
         - -ip=$(POD_NAME).seaweedfs-master.default.svc.cluster.local
         env:
         - name: POD_NAME
