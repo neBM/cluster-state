@@ -10,7 +10,6 @@ mountOptions:
 - concurrentWriters=8
 - chunkSizeLimitMB=2
 parameters:
-  collection: default
   replication: '000'
 provisioner: seaweedfs-csi-driver
 reclaimPolicy: Retain
