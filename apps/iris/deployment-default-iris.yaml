@@ -32,6 +32,10 @@ spec:
       - env:
         - name: IRIS_MODE
           value: normal
+        - name: DOWNLOAD_CANDIDATE_DIR
+          value: /data/iris/downloads/candidates
+        - name: DOWNLOAD_ARTIFACT_DIR
+          value: /data/iris/downloads/artifacts
         - name: REDIS_URL
           value: redis://iris-valkey.default.svc.cluster.local:6379/0
         - name: AUTH_PROVIDERS
@@ -188,6 +192,12 @@ spec:
           mountPropagation: None
           name: media-tv
           readOnly: true
+        - mountPath: /data/iris/downloads/candidates
+          mountPropagation: None
+          name: download-candidates
+        - mountPath: /data/iris/downloads/artifacts
+          mountPropagation: None
+          name: download-artifacts
       dnsPolicy: ClusterFirst
       enableServiceLinks: true
       imagePullSecrets:
@@ -209,3 +219,7 @@ spec:
         persistentVolumeClaim:
           claimName: media-windsor-tv
           readOnly: true
+      - name: download-candidates
+        emptyDir: {}
+      - name: download-artifacts
+        emptyDir: {}
