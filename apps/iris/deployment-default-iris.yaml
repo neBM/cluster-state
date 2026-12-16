@@ -47,6 +47,10 @@ spec:
           value: /data/iris/downloads/candidates
         - name: DOWNLOAD_ARTIFACT_DIR
           value: /data/iris/downloads/artifacts
+        - name: DOWNLOAD_PREP_EXECUTOR_SLOT
+          value: iris-0
+        - name: DOWNLOAD_PREP_EXPECTED_SLOTS
+          value: iris-0
         - name: REDIS_URL
           value: redis://iris-valkey.default.svc.cluster.local:6379/0
         - name: AUTH_PROVIDERS
