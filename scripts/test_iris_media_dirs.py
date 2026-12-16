@@ -284,9 +284,12 @@ def verify_remote_worker(resources: list[dict[str, Any]]) -> None:
         strict_equal(volumes[name], api_volumes[name], f"worker {name} read-only canonical PVC")
     strict_equal(mounts["hls-tmp"], {"name": "hls-tmp", "mountPath": "/data/iris/hls-sessions", "mountPropagation": "None"}, "worker output directory mount")
     strict_equal(volumes["hls-tmp"], {"name": "hls-tmp", "emptyDir": {"sizeLimit": "2Gi"}}, "worker disk output")
-    strict_equal(sorted(api_mounts), ["image-cache", "media", "media-tv"], "API retained mounts")
+    strict_equal(sorted(api_mounts), ["download-artifacts", "download-candidates", "image-cache", "media", "media-tv"], "API retained mounts")
     strict_equal(sorted(api_volumes), sorted(api_mounts), "API retained volumes")
     strict_equal(api_volumes["image-cache"], {"name": "image-cache", "persistentVolumeClaim": {"claimName": "iris-image-cache-windsor"}}, "API image cache")
+    for _name, _path in (("download-candidates", "/data/iris/downloads/candidates"), ("download-artifacts", "/data/iris/downloads/artifacts")):
+        strict_equal(api_mounts[_name], {"name": _name, "mountPath": _path, "mountPropagation": "None"}, f"API {_name} mount")
+        strict_equal(api_volumes[_name], {"name": _name, "emptyDir": {}}, f"API {_name} scratch volume")
     strict_equal(api_container["resources"], {"requests": {"cpu": "100m", "memory": "256Mi"}, "limits": {"memory": "1Gi"}}, "API unchanged resources and no DRA")
     for field in ("resourceClaims", "nodeSelector", "affinity", "nodeName", "runtimeClassName"):
         if api_pod.get(field):
