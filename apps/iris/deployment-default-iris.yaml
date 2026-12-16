@@ -30,6 +30,8 @@ spec:
       automountServiceAccountToken: true
       containers:
       - env:
+        - name: IRIS_MODE
+          value: normal
         - name: REDIS_URL
           value: redis://iris-valkey.default.svc.cluster.local:6379/0
         - name: AUTH_PROVIDERS
