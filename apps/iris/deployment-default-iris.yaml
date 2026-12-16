@@ -28,6 +28,17 @@ spec:
         managed-by: terraform
     spec:
       automountServiceAccountToken: true
+      initContainers:
+      - name: download-dirs-init
+        image: registry.brmartin.co.uk/ben/iris
+        command: ["sh", "-c", "chmod 0700 /data/iris/downloads/candidates /data/iris/downloads/artifacts"]
+        volumeMounts:
+        - mountPath: /data/iris/downloads/candidates
+          mountPropagation: None
+          name: download-candidates
+        - mountPath: /data/iris/downloads/artifacts
+          mountPropagation: None
+          name: download-artifacts
       containers:
       - env:
         - name: IRIS_MODE
