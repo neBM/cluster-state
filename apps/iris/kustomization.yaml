@@ -15,9 +15,9 @@ resources:
 - service-default-iris-valkey.yaml
 
 images:
-# Qualified protected-main build 3e20bae1432d369946dc2f71de7a4430fc2a7d0a (pipeline 11542).
+# Qualified protected-main build 942e62504d0ab6f0604a0bcea7b75faeca4ab618 (pipeline 8696).
 # Bind API and worker to the same admitted index for playback continuity and guest reload recovery.
 - name: "registry.brmartin.co.uk/ben/iris"
-  digest: "sha256:099e91705ff75b5c70f146aadb7ec6776c711dfc546630c8c76fb240ff8711ba"
+  digest: "sha256:cf75d71e136bc1d2a6eece0ff3ca0b7220d2556f3df538845c5c8ed44a80fe34"
 - name: "valkey/valkey"
   newTag: "9-alpine"
