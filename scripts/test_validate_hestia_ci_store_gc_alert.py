@@ -273,9 +273,10 @@ def test_runtime_gate(module: ModuleType) -> None:
         # Reuse FakeAPI and the real shared API gate; only input I/O is fake.
         driver = root / 'gc-fixture.py'
         driver.write_text(textwrap.dedent('''
-            import importlib.util, io, json, os
+            import importlib.util, io, json, os, sys
             from pathlib import Path
             from unittest.mock import patch
+            sys.path.insert(0, str(Path(FIXTURES).parent))
             spec = importlib.util.spec_from_file_location('fixtures', FIXTURES)
             f = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(f)
@@ -318,7 +319,7 @@ def test_runtime_gate(module: ModuleType) -> None:
             with Path(os.environ['PODMAN_CALLS']).open('a') as stream:
                 print('CLAIM', file=stream)
             print('Kubernetes API gate passed')
-        ''').replace('FIXTURES', repr(str(ROOT / 'scripts/test_hestia_ci_cache_retention.py'))))
+        ''').replace('FIXTURES', repr(str(ROOT / 'scripts/test_hestia_ci_admission.py'))))
         resources = module.render(ROOT, "infrastructure/shared-services")
         cronjob, = [r for r in resources if r.get('kind') == 'CronJob'
                     and r.get('metadata', {}).get('name') == 'hestia-ci-store-gc']
