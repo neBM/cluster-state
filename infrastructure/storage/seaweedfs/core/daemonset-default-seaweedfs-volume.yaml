@@ -90,7 +90,7 @@ spec:
             memory: 1Gi
           requests:
             cpu: 100m
-            memory: 640Mi
+            memory: 512Mi
         terminationMessagePath: /dev/termination-log
         terminationMessagePolicy: File
         volumeMounts:
