@@ -8,4 +8,4 @@ resources:
 
 images:
 - name: "glitchtip/glitchtip"
-  newTag: "6.2.6"
+  newTag: "7.0.1"
