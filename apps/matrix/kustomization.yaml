@@ -37,7 +37,7 @@ resources:
 
 images:
 - name: "ghcr.io/cinnyapp/cinny"
-  newTag: "v4.12.8@sha256:e78446681ad5eb68c10dd7c38e2811ff86514c378d0568dcf9bb1a7aabf0cfde"
+  newTag: "v5.0.3@sha256:f9f45253b6b1d2a8fcd3c03d851fbc0f257d3220d7f790c46af4998b502ba350"
 - name: "docker.io/vectorim/element-web"
   digest: "sha256:406b48b80153818284a235fa3600b2a5b5b6b0aa0e4ef4896b36d8d3461352f3"
 - name: "oci.element.io/element-admin"
