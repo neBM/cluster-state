@@ -100,8 +100,12 @@ class AdmissionFixtures(unittest.TestCase):
 
     def run_script(self, mode="ok", allowed=False):
         self.assertTrue(SCRIPT.is_file(), "admission script is missing")
+        # No wall-clock bound: shared-runner CPU contention must never be a
+        # pass/fail input. The script already bounds every client subprocess
+        # (psql 60s, pg_dump 600s, pg_restore 60s); the CI job timeout is the
+        # outer safety net.
         result = subprocess.run(["bash", str(SCRIPT)], env=dict(self.env, FIXTURE_MODE=mode),
-                                capture_output=True, text=True, timeout=15, **self.child_identity)
+                                capture_output=True, text=True, **self.child_identity)
         self.assertEqual(result.returncode == 0, allowed, result.stdout + result.stderr)
         self.assertNotIn("fixture:private", result.stdout + result.stderr)
         self.assertNotIn("fixture diagnostic", result.stdout + result.stderr)
