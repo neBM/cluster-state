@@ -532,7 +532,7 @@ def validate_source(root):
         errors.append("native helm-controller missing")
     else:
         container = helm["spec"]["template"]["spec"]["containers"][0]
-        expect(errors, container, "image", "ghcr.io/fluxcd/helm-controller:v1.6.5")
+        expect(errors, container, "image", "ghcr.io/fluxcd/helm-controller:v1.7.3")
         expect(errors, container, "resources.requests", {"cpu": "100m", "memory": "64Mi"})
     return errors
 
