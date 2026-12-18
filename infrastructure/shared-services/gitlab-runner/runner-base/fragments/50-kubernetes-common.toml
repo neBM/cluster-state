@@ -10,6 +10,13 @@
     memory_request = "512Mi"
     memory_limit = "6Gi"
 
+    # Allow jobs to raise their memory request via KUBERNETES_MEMORY_REQUEST.
+    # GitLab Runner ignores that variable unless the matching
+    # *_overwrite_max_allowed is set. verify:web:lint requests 4Gi (cold typed
+    # lint peaks near 4.8 GiB RSS at --concurrency 2) so the scheduler keeps it
+    # off the 8 GiB arm64 node; memory_limit still bounds the pod at 6Gi.
+    memory_request_overwrite_max_allowed = "4Gi"
+
     # Helper container resources.
     helper_cpu_request = "50m"
     helper_memory_request = "128Mi"

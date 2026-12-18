@@ -15,9 +15,9 @@ resources:
 
 images:
 - name: "alpine"
-  newTag: "3.24"
+  newTag: "3.25"
 - name: "plexinc/pms-docker"
   # Preserve the previously running Plex image during storage recovery.
-  digest: "sha256:6d778d41daae68f89115aa87a44ae14a96b23e71a2093da173b5a9aac4091336"
+  digest: "sha256:78be67b5a53da4ca21c9c78614486b9e54a39715f2c4eb558b451c7ff49e02ff"
 - name: "ghcr.io/tautulli/tautulli"
-  newTag: "v2.19.1@sha256:239cd6dbc429a0eb441bdf88a7a015871e2d4d6e02b6e6039af30c0487528a8e"
+  newTag: "v2.19.2@sha256:ace097d989148687f565cf752fb587fba98e2fdda45448667e8ab3f95322b811"
