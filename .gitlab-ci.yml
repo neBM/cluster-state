@@ -298,7 +298,7 @@ package:hermes-workspace:amd64:
   needs: []
   tags:
     - amd64
-  image: quay.io/buildah/stable@sha256:07e637ad7a1df37f44afea8287935b350224ac193d63e5cc96debb50a366853c
+  image: quay.io/buildah/stable@sha256:e4b804a8393d74c7547f7c222f39c6a69cff3407800d137934e801240ce07dbe
   variables:
     GIT_STRATEGY: fetch
     GIT_DEPTH: "1"
@@ -353,7 +353,7 @@ package:hermes-workspace:arm64:
   needs: []
   tags:
     - arm64
-  image: quay.io/buildah/stable@sha256:07e637ad7a1df37f44afea8287935b350224ac193d63e5cc96debb50a366853c
+  image: quay.io/buildah/stable@sha256:e4b804a8393d74c7547f7c222f39c6a69cff3407800d137934e801240ce07dbe
   variables:
     GIT_STRATEGY: fetch
     GIT_DEPTH: "1"
@@ -408,7 +408,7 @@ verify:hermes-workspace:amd64:
   needs: []
   tags:
     - amd64
-  image: quay.io/buildah/stable@sha256:07e637ad7a1df37f44afea8287935b350224ac193d63e5cc96debb50a366853c
+  image: quay.io/buildah/stable@sha256:e4b804a8393d74c7547f7c222f39c6a69cff3407800d137934e801240ce07dbe
   variables:
     GIT_STRATEGY: fetch
     GIT_DEPTH: "1"
@@ -448,7 +448,7 @@ verify:hermes-workspace:arm64:
   needs: []
   tags:
     - arm64
-  image: quay.io/buildah/stable@sha256:07e637ad7a1df37f44afea8287935b350224ac193d63e5cc96debb50a366853c
+  image: quay.io/buildah/stable@sha256:e4b804a8393d74c7547f7c222f39c6a69cff3407800d137934e801240ce07dbe
   variables:
     GIT_STRATEGY: fetch
     GIT_DEPTH: "1"
@@ -498,7 +498,7 @@ publish:hermes-workspace:index:
       artifacts: false
     - job: validate:application-safety
       artifacts: false
-  image: quay.io/buildah/stable@sha256:07e637ad7a1df37f44afea8287935b350224ac193d63e5cc96debb50a366853c
+  image: quay.io/buildah/stable@sha256:e4b804a8393d74c7547f7c222f39c6a69cff3407800d137934e801240ce07dbe
   variables:
     GIT_STRATEGY: fetch
     GIT_DEPTH: "1"
