@@ -33,11 +33,11 @@ EXPECTED_IMAGE_FILES = {
     "sshd_config",
 }
 # Independent policy pin, not derived from the Dockerfile. Refresh only after
-# registry qualification of the Ubuntu 24.04 index and both native descriptors;
+# registry qualification of the Ubuntu 26.04 index and both native descriptors;
 # update the documented index/children in image/README.md in the same change.
 BASE = (
-    "ubuntu:24.04@sha256:"
-    "68ee22004a9109b44973313b02ff7b1de250f1de0f5ecb628d73f579aaff33ac"
+    "ubuntu:26.04@sha256:"
+    "a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd"
 )
 PINNED_ARGUMENTS = {
     "UV_VERSION": "0.12.10",
@@ -912,16 +912,16 @@ def require_rejected(check: Callable[[], None], label: str) -> None:
 def validate_dockerfile_mutations(text: str) -> None:
     mutations = {
         "mutable base tag": replaced(
-            text, BASE, "ubuntu:24.04", "mutable base tag"
+            text, BASE, "ubuntu:26.04", "mutable base tag"
         ),
         "unauthenticated base digest": replaced(
             text,
             BASE,
-            "ubuntu:24.04@sha256:" + "0" * 64,
+            "ubuntu:26.04@sha256:" + "0" * 64,
             "unauthenticated base digest",
         ),
         "wrong Ubuntu release": replaced(
-            text, BASE, BASE.replace("24.04", "26.04"), "wrong Ubuntu release"
+            text, BASE, BASE.replace("26.04", "24.04"), "wrong Ubuntu release"
         ),
         "wrong base repository": replaced(
             text, BASE, BASE.replace("ubuntu:", "untrusted/ubuntu:"), "wrong base repository"
