@@ -18,6 +18,6 @@ images:
 # Qualified protected-main build 3e20bae1432d369946dc2f71de7a4430fc2a7d0a (pipeline 11542).
 # Bind API and worker to the same admitted index for playback continuity and guest reload recovery.
 - name: "registry.brmartin.co.uk/ben/iris"
-  digest: "sha256:d9346d9f15727ee2bed6fa6a2321729e28c9ba26833ca8c3cb7010dc59508fe7"
+  digest: "sha256:5eb3493a114a9dbdd910b83bf201170bdeb4296bf0c96148f1b355794f18bde0"
 - name: "valkey/valkey"
   newTag: "9-alpine"

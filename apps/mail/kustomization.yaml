@@ -39,4 +39,4 @@ images:
 - name: "nginx"
   newTag: "1.31-alpine"
 - name: "salvoxia/sogo"
-  digest: "sha256:abf54e74cbef978776df18e2027f99736fc6220b664a990e52914489210f3b2a"
+  digest: "sha256:c6a4a1946a3d9b534059b39b1a6aca8e4e3fa610e916868a797bc1e08205bd9b"
