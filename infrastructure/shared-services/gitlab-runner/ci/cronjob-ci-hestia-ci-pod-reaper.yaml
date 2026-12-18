@@ -1,0 +1,73 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: hestia-ci-pod-reaper
+  namespace: ci-maintenance-worker
+  labels:
+    app: hestia-ci-pod-reaper
+spec:
+  # Frequent, cheap sweep: reaps only terminal/unknown job pods older than the
+  # grace, never Pending/Running, so live (even very long) jobs are safe.
+  schedule: "*/3 * * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 120
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  suspend: false
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 120
+      backoffLimit: 0
+      template:
+        metadata:
+          labels:
+            app: hestia-ci-pod-reaper
+            # NOTE: deliberately NOT ci.brmartin.co.uk/job=true. The reaper must
+            # always be schedulable and must not consume a one-job-per-node CI slot.
+            ci.brmartin.co.uk/maintenance: "true"
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: true
+          serviceAccountName: hestia-ci-pod-reaper
+          securityContext:
+            seccompProfile:
+              type: RuntimeDefault
+          nodeSelector:
+            kubernetes.io/arch: amd64
+            kubernetes.io/hostname: hestia
+          containers:
+          - name: reaper
+            image: ghcr.io/astral-sh/uv@sha256:d21c2dd538d409d050027f67cd09f0b84882cf59072cf77720b15e21f3fe6af5
+            imagePullPolicy: IfNotPresent
+            command: [/usr/local/bin/python3, -B, /policy/pod-reaper.py]
+            args: [--execute]
+            env:
+            - name: REAP_NAMESPACE
+              value: ci
+            - name: REAP_GRACE_SECONDS
+              value: "900"
+            resources:
+              requests:
+                cpu: 10m
+                memory: 32Mi
+              limits:
+                cpu: 200m
+                memory: 128Mi
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: [ALL]
+            volumeMounts:
+            - name: policy
+              mountPath: /policy
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          volumes:
+          - name: policy
+            configMap:
+              name: hestia-ci-pod-reaper
+          - name: tmp
+            emptyDir: {}

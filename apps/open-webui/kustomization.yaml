@@ -8,4 +8,4 @@ resources:
 
 images:
 - name: "ghcr.io/open-webui/open-webui"
-  newTag: "v0.13.4@sha256:d5168bfbc28609eff5bea1b438dd864cf64d185cf6582c02244865e18385b901"
+  newTag: "v0.14.2@sha256:61c582c36a63cc69b43787a596a026882df69a110bb3d0a51ce34a707f62ab2e"
