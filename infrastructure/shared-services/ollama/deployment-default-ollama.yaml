@@ -8,7 +8,9 @@ metadata:
   namespace: default
 spec:
   progressDeadlineSeconds: 600
-  replicas: 1
+  # Scaled to 0: Open WebUI now runs on OpenRouter and no model is loaded.
+  # Only open-webui referenced ollama (OLLAMA_BASE_URL + RAG_EMBEDDING_ENGINE).
+  replicas: 0
   revisionHistoryLimit: 10
   selector:
     matchLabels:

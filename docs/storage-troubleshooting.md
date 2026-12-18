@@ -359,7 +359,9 @@ remains revoked/absent until the release owner completes those checks.
 ```bash
 kubectl get cronjobs,jobs -n ci-maintenance-worker -l app=hestia-ci-cache-retention
 kubectl logs -n ci-maintenance-worker -l app=hestia-ci-cache-retention --tail=100
-python3 scripts/test_hestia_ci_cache_retention.py
+python3 scripts/test_hestia_ci_admission.py
+python3 scripts/test_hestia_ci_retention.py
+python3 scripts/test_hestia_ci_gate.py
 ```
 
 The ConfigMap helper defaults to a dry run; the CronJob explicitly supplies

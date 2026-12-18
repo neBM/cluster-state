@@ -17,6 +17,10 @@ spec:
     spec:
       activeDeadlineSeconds: 1800
       backoffLimit: 0
+      # Self-clean finished pods promptly (see cache-retention): without a TTL a
+      # finished pod carrying ci.brmartin.co.uk/job=true lingers and starves the
+      # one-job-per-node slot on hestia, blocking all amd64 CI.
+      ttlSecondsAfterFinished: 300
       template:
         metadata:
           labels:

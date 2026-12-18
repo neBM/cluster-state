@@ -23,7 +23,9 @@ case "$1" in
     uv --no-config run --script "${repo_root}/scripts/test_gitlab_runner_config.py"
     uv --no-config run --locked --script "${repo_root}/scripts/validate_hestia_ci_store_gc_alert.py"
     uv --no-config run --locked --script "${repo_root}/scripts/test_validate_hestia_ci_store_gc_alert.py"
-    python3 "${repo_root}/scripts/test_hestia_ci_cache_retention.py"
+    python3 "${repo_root}/scripts/test_hestia_ci_admission.py"
+    python3 "${repo_root}/scripts/test_hestia_ci_retention.py"
+    python3 "${repo_root}/scripts/test_hestia_ci_gate.py"
     ;;
   migrations)
     uv --no-config run --locked --script "${repo_root}/scripts/validate_versioned_migration_jobs.py"
