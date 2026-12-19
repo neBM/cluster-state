@@ -1,0 +1,32 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: hestia-ci-pod-reaper
+  namespace: ci-maintenance-worker
+automountServiceAccountToken: true
+---
+# Narrow permission: list + delete pods in the ci namespace only. The reaper
+# reads pods and removes the orphaned ones; nothing else.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: hestia-ci-pod-reaper
+  namespace: ci
+rules:
+- apiGroups: [""]
+  resources: [pods]
+  verbs: [get, list, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: hestia-ci-pod-reaper
+  namespace: ci
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: hestia-ci-pod-reaper
+subjects:
+- kind: ServiceAccount
+  name: hestia-ci-pod-reaper
+  namespace: ci-maintenance-worker

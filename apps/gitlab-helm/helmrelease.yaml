@@ -1,0 +1,498 @@
+# INACTIVE PREPARATION: not production-ready; see README.md before activation.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: gitlab-helm
+  namespace: default
+spec:
+  suspend: true
+  interval: 30m
+  releaseName: gitlab-helm
+  targetNamespace: default
+  timeout: 30m
+  chart:
+    spec:
+      chart: gitlab
+      version: 10.5.0
+      sourceRef:
+        kind: HelmRepository
+        name: gitlab
+        namespace: default
+      interval: 1h
+  install:
+    disableWait: false
+    disableWaitForJobs: false
+    disableHooks: false
+    remediation:
+      retries: 0
+      remediateLastFailure: false
+  upgrade:
+    disableWait: false
+    disableWaitForJobs: false
+    disableHooks: false
+    cleanupOnFail: false
+    remediation:
+      retries: 0
+      remediateLastFailure: false
+      strategy: rollback
+  postRenderStrategy: combined
+  postRenderers:
+    - kustomize:
+        patches:
+          - target:
+              group: batch
+              version: v1
+              kind: Job
+              name: ^gitlab-helm-gitlab-upgrade-check$
+              namespace: default
+            patch: |-
+              - op: test
+                path: /spec/template/spec/containers/0/name
+                value: run-check
+              - op: test
+                path: /spec/template/spec/containers/0/env/0/name
+                value: GITLAB_VERSION
+              - op: test
+                path: /spec/template/spec/containers/0/env/1/name
+                value: CHART_VERSION
+              - op: add
+                path: /spec/template/spec/automountServiceAccountToken
+                value: false
+              - op: add
+                path: /spec/template/spec/initContainers
+                value:
+                  - name: site-upgrade-admission
+                    image: docker.io/library/postgres@sha256:9b18b78397054fce88a9552e9d5a3ad5bb7fd258c5b3cc1c5028e46373d6ea8f
+                    imagePullPolicy: IfNotPresent
+                    command: [/bin/bash, /admission-script/upgrade-admission.sh]
+                    securityContext:
+                      runAsNonRoot: true
+                      runAsUser: 1000
+                      runAsGroup: 1000
+                      allowPrivilegeEscalation: false
+                      readOnlyRootFilesystem: true
+                      capabilities:
+                        drop: [ALL]
+                    resources:
+                      requests:
+                        cpu: 50m
+                        memory: 128Mi
+                      limits:
+                        memory: 512Mi
+                    volumeMounts:
+                      - name: chart-info
+                        mountPath: /chart-info
+                        readOnly: true
+                      - name: admission-script
+                        mountPath: /admission-script
+                        readOnly: true
+                      - name: admission-db-password
+                        mountPath: /db-secret
+                        readOnly: true
+                      - name: admission-recovery
+                        mountPath: /recovery
+                      - name: admission-work
+                        mountPath: /admission-work
+              - op: copy
+                from: /spec/template/spec/containers/0/env
+                path: /spec/template/spec/initContainers/0/env
+              - op: add
+                path: /spec/template/spec/initContainers/0/env/-
+                value: {name: PGHOST, value: '192.168.1.10'}
+              - op: add
+                path: /spec/template/spec/initContainers/0/env/-
+                value: {name: PGPORT, value: '5433'}
+              - op: add
+                path: /spec/template/spec/initContainers/0/env/-
+                value: {name: PGDATABASE, value: gitlabhq_production}
+              - op: add
+                path: /spec/template/spec/initContainers/0/env/-
+                value: {name: PGUSER, value: gitlab}
+              - op: add
+                path: /spec/template/spec/initContainers/0/env/-
+                value: {name: CI_DB_HOST, value: '192.168.1.10'}
+              - op: add
+                path: /spec/template/spec/initContainers/0/env/-
+                value: {name: CI_DB_PORT, value: '5433'}
+              - op: add
+                path: /spec/template/spec/initContainers/0/env/-
+                value: {name: CI_DB_NAME, value: gitlabhq_production}
+              - op: add
+                path: /spec/template/spec/initContainers/0/env/-
+                value: {name: CI_DATABASE_TASKS, value: 'false'}
+              - op: add
+                path: /spec/template/spec/volumes/-
+                value:
+                  name: admission-script
+                  configMap:
+                    name: gitlab-helm-upgrade-admission
+                    defaultMode: 292
+              - op: add
+                path: /spec/template/spec/volumes/-
+                value:
+                  name: admission-db-password
+                  secret:
+                    secretName: gitlab-secrets
+                    defaultMode: 292
+                    items:
+                      - key: db_password
+                        path: db_password
+              - op: add
+                path: /spec/template/spec/volumes/-
+                value:
+                  name: admission-recovery
+                  persistentVolumeClaim:
+                    claimName: gitlab-helm-recovery-windsor-sync
+              - op: add
+                path: /spec/template/spec/volumes/-
+                value:
+                  name: admission-work
+                  emptyDir:
+                    medium: Memory
+                    sizeLimit: 16Mi
+          - target:
+              group: batch
+              version: v1
+              kind: CronJob
+              name: ^gitlab-helm-toolbox-backup$
+              namespace: default
+            patch: |-
+              - op: test
+                path: /spec/jobTemplate/spec/template/spec/containers/0/name
+                value: toolbox-backup
+              - op: test
+                path: /spec/jobTemplate/spec/template/spec/containers/0/args
+                value: [/bin/bash, -c, 'test -f /etc/gitlab/.s3cfg && cp /etc/gitlab/.s3cfg $HOME/.s3cfg; backup-utility --skip external_diffs,terraform_state,pages,ci_secure_files,agent_plan_content,ci_catalog_bundles --skip-cleanup']
+              - op: replace
+                path: /spec/jobTemplate/spec/template/spec/containers/0/args/2
+                value: 'test -f /etc/gitlab/.s3cfg && cp /etc/gitlab/.s3cfg $HOME/.s3cfg; exec python3 /backup-script/nas-export.py'
+              - op: test
+                path: /spec/jobTemplate/spec/template/spec/securityContext/fsGroup
+                value: 1000
+              - op: remove
+                path: /spec/jobTemplate/spec/template/spec/securityContext/fsGroup
+              - op: add
+                path: /spec/jobTemplate/spec/template/spec/automountServiceAccountToken
+                value: false
+              - op: add
+                path: /spec/jobTemplate/spec/template/spec/volumes/-
+                value:
+                  name: backup-recovery
+                  persistentVolumeClaim:
+                    claimName: gitlab-helm-recovery-windsor-sync
+              - op: add
+                path: /spec/jobTemplate/spec/template/spec/volumes/-
+                value:
+                  name: backup-script
+                  configMap:
+                    name: gitlab-helm-native-backup
+                    defaultMode: 292
+              - op: add
+                path: /spec/jobTemplate/spec/template/spec/containers/0/volumeMounts/-
+                value: {name: backup-recovery, mountPath: /recovery}
+              - op: add
+                path: /spec/jobTemplate/spec/template/spec/containers/0/volumeMounts/-
+                value: {name: backup-script, mountPath: /backup-script, readOnly: true}
+  values:
+    upgradeCheck:
+      securityContext:
+        # Do not recursively chown/chmod the NAS claim via pod fsGroup.
+        # Admission alone has explicit UID/GID1000; upstream run-check stays nobody.
+        fsGroup: null
+    global:
+      edition: ce
+      hosts:
+        domain: brmartin.co.uk
+        gitlab:
+          name: git.brmartin.co.uk
+        registry:
+          name: registry.brmartin.co.uk
+        ssh: git.brmartin.co.uk
+        https: true
+        kas:
+          name: git.brmartin.co.uk
+      gatewayApi:
+        enabled: false
+        installEnvoy: false
+        configureCertmanager: false
+      ingress:
+        enabled: false
+        configureCertmanager: false
+        tls:
+          secretName: wildcard-brmartin-tls
+      psql:
+        host: 192.168.1.10
+        port: 5433
+        username: gitlab
+        database: gitlabhq_production
+        preparedStatements: false
+        password:
+          secret: gitlab-secrets
+          key: db_password
+        ci:
+          database: gitlabhq_production
+          databaseTasks: false
+      redis:
+        host: gitlab-redis
+        port: 6379
+        auth:
+          enabled: false
+        database: 0
+        # Native redis.yml override preserves logical DBs; chart 10.5's
+        # selectedMergedConfig applies the global database to generated fragments.
+        redisYmlOverride:
+          cache:
+            url: redis://gitlab-redis:6379/1
+          queues:
+            url: redis://gitlab-redis:6379/2
+          shared_state:
+            url: redis://gitlab-redis:6379/3
+          trace_chunks:
+            url: redis://gitlab-redis:6379/4
+          rate_limiting:
+            url: redis://gitlab-redis:6379/5
+          sessions:
+            url: redis://gitlab-redis:6379/6
+      railsSecrets:
+        secret: gitlab-rails-secret
+      gitaly:
+        authToken:
+          secret: gitlab-gitaly
+          key: token
+      shell:
+        authToken:
+          secret: gitlab-shell
+          key: .gitlab_shell_secret
+        port: 2222
+      appConfig:
+        object_store:
+          enabled: true
+          proxy_download: true
+          connection:
+            secret: gitlab-helm-objectstore
+            key: connection
+        artifacts:
+          enabled: true
+          bucket: gitlab-artifacts
+        lfs:
+          enabled: true
+          bucket: gitlab-lfs
+        uploads:
+          enabled: true
+          bucket: gitlab-uploads
+        packages:
+          enabled: true
+          bucket: gitlab-packages
+        externalDiffs:
+          enabled: false
+        terraformState:
+          enabled: false
+        dependencyProxy:
+          enabled: false
+        ciSecureFiles:
+          enabled: false
+        agentPlanContent:
+          enabled: false
+        ciCatalogBundles:
+          enabled: false
+        backups:
+          bucket: gitlab-backups
+          tmpBucket: gitlab-restore-scratch
+        gitlab_kas:
+          secret: gitlab-kas-secret
+          key: kas_shared_secret
+          externalUrl: wss://git.brmartin.co.uk/-/kubernetes-agent/
+      smtp:
+        enabled: true
+        address: mail.brmartin.co.uk
+        port: 587
+        domain: brmartin.co.uk
+        user_name_secret:
+          secret: gitlab-smtp-secret
+          key: SMTP_USERNAME
+        password:
+          secret: gitlab-smtp-secret
+          key: SMTP_PASSWORD
+        authentication: login
+        starttls_auto: true
+      email:
+        from: gitlab@brmartin.co.uk
+        display_name: GitLab
+        reply_to: noreply@brmartin.co.uk
+      time_zone: Europe/London
+      workhorse:
+        secret: gitlab-workhorse
+        key: secret
+      registry:
+        bucket: gitlab-registry
+        certificate:
+          secret: gitlab-helm-registry-auth
+        httpSecret:
+          secret: gitlab-helm-registry-httpsecret
+          key: secret
+        tokenIssuer: gitlab-issuer
+      initialRootPassword:
+        secret: gitlab-helm-initial-root-password
+        key: password
+      pages:
+        enabled: false
+        objectStore:
+          enabled: false
+    installCertmanager: false
+    prometheus:
+      install: false
+    gitlab-runner:
+      install: false
+    nginx-ingress:
+      enabled: false
+    nginx-ingress-geo:
+      enabled: false
+    traefik:
+      install: false
+    haproxy:
+      install: false
+    openbao:
+      install: false
+    gitlab-zoekt:
+      install: false
+    ai-gateway:
+      install: false
+    gitlab:
+      gitaly:
+        persistence:
+          storageClass: local-path-retain
+          size: 50Gi
+        resources:
+          requests:
+            cpu: 50m
+            memory: 512Mi
+          limits:
+            memory: 2Gi
+      toolbox:
+        backups:
+          cron:
+            enabled: true
+            suspend: true
+            schedule: '0 1 * * *'
+            timeZone: Europe/London
+            concurrencyPolicy: Forbid
+            startingDeadlineSeconds: 1800
+            activeDeadlineSeconds: 10800
+            backoffLimit: 0
+            restartPolicy: Never
+            successfulJobsHistoryLimit: 2
+            failedJobsHistoryLimit: 2
+            extraArgs: --skip external_diffs,terraform_state,pages,ci_secure_files,agent_plan_content,ci_catalog_bundles --skip-cleanup
+            # Transient budget; application/Toolbox Deployment sizing is unchanged.
+            resources:
+              requests:
+                cpu: 100m
+                memory: 512Mi
+              limits:
+                memory: 2Gi
+            persistence:
+              enabled: true
+              storageClass: local-path-retain
+              size: 100Gi
+          objectStorage:
+            backend: s3
+            config:
+              secret: gitlab-helm-backup-config
+              key: config
+        resources:
+          requests:
+            cpu: 50m
+            memory: 350M
+      webservice:
+        minReplicas: 1
+        maxReplicas: 1
+        workerProcesses: 1
+        puma:
+          threads:
+            min: 1
+            max: 4
+        resources:
+          requests:
+            cpu: 75m
+            memory: 2100Mi
+          limits:
+            memory: 3Gi
+        workhorse:
+          resources:
+            requests:
+              cpu: 100m
+              memory: 32Mi
+            limits:
+              memory: 256Mi
+        deployment:
+          strategy:
+            type: Recreate
+      sidekiq:
+        minReplicas: 1
+        maxReplicas: 1
+        concurrency: 5
+        resources:
+          requests:
+            cpu: 150m
+            memory: 1600Mi
+          limits:
+            memory: 2Gi
+        deployment:
+          strategy:
+            type: Recreate
+      kas:
+        minReplicas: 1
+        maxReplicas: 1
+        resources:
+          requests:
+            cpu: 50m
+            memory: 128Mi
+          limits:
+            memory: 512Mi
+        customConfig:
+          redis:
+            database_index: 3
+        ingress:
+          path: /-/kubernetes-agent/
+          k8sApiPath: /-/kubernetes-agent/k8s-proxy/
+        privateApi:
+          secret: gitlab-helm-kas-private-api
+          key: kas_private_api_secret
+        websocketToken:
+          secret: gitlab-helm-kas-websocket-token
+          key: kas_websocket_token_secret
+      gitlab-shell:
+        enabled: false
+      gitlab-exporter:
+        enabled: false
+      migrations:
+        enabled: true
+        resources:
+          requests:
+            cpu: 75m
+            memory: 2100Mi
+          limits:
+            memory: 3Gi
+    registry:
+      storage:
+        secret: gitlab-helm-registry-storage
+        key: config
+        redirect:
+          disable: true
+      hpa:
+        minReplicas: 1
+        maxReplicas: 1
+      resources:
+        requests:
+          cpu: 100m
+          memory: 64Mi
+        limits:
+          memory: 256Mi
+      deployment:
+        strategy:
+          type: Recreate
+      tokenIssuer: gitlab-issuer
+      database:
+        enabled: false
+    shared-secrets:
+      enabled: false

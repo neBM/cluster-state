@@ -15,8 +15,9 @@ generatorOptions:
 configMapGenerator:
 - name: feedback-release
   literals:
-  - migrationVersion=v2
+  - migrationVersion=v3
   - migrationRunSuffix=r1
+  - migrationImage=registry.brmartin.co.uk:443/ben/cluster-state/feedback-migrations:v3@sha256:a16474563370cfc6497c277218aa9cb0535000ec8818ca9df83f6841fec25d37
 replacements:
 - source:
     kind: ConfigMap
@@ -47,17 +48,16 @@ replacements:
 - source:
     kind: ConfigMap
     name: feedback-release
-    fieldPath: data.migrationVersion
+    fieldPath: data.migrationImage
   targets:
   - select:
       kind: Job
       labelSelector: app=feedback-api,component=migrations
     fieldPaths:
     - spec.template.spec.containers.0.image
-    options:
-      delimiter: ':'
-      index: 1
 
 images:
 - name: postgrest/postgrest
-  newTag: v14.18
+  newTag: v16.8@sha256:ffef8afee67c1496cf617f21720073295ea5cf8809e8b9b9c1adbb58853f68fe
+- name: python
+  newTag: 3.15-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b

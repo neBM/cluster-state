@@ -26,4 +26,4 @@ configMapGenerator:
 
 images:
 - name: factoriotools/factorio
-  newTag: stable-2.0.77@sha256:e157a3d8289f905b32e6da535a13775bbc88361e8b583b3963989baf65a9080c
+  newTag: stable-2.0.77@sha256:312341f29987b5a6b11f00ba8240192f7564936af9913384d13f7f4c535708ef

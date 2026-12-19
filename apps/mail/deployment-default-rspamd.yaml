@@ -24,10 +24,28 @@ spec:
         reloader.stakater.com/auto: 'true'
         reloader.stakater.com/rollout-strategy: restart
       labels:
+        spread-group: heavy
         app: rspamd
         environment: prod
     spec:
+      topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: ScheduleAnyway
+        labelSelector:
+          matchLabels:
+            spread-group: heavy
       automountServiceAccountToken: true
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: kubernetes.io/hostname
+                operator: NotIn
+                values:
+                - nyx
+
       containers:
       - image: rspamd/rspamd
         imagePullPolicy: Always
@@ -64,7 +82,7 @@ spec:
             memory: 768Mi
           requests:
             cpu: 25m
-            memory: 640Mi
+            memory: 384Mi
         terminationMessagePath: /dev/termination-log
         terminationMessagePolicy: File
         volumeMounts:

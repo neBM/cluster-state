@@ -1,4 +1,13 @@
 apiVersion: 1
+# Hermes (current gateway) REJECTS the legacy body-only X-Webhook-Signature (v1) scheme as
+# replayable, and requires timestamped V2 signatures computed over "<epoch>.<body>" (dot).
+# Grafana's hmacConfig timestampHeader, when set, signs over "<epoch>:<body>" (COLON) — which
+# does NOT match Hermes V2. Grafana's only Hermes-compatible signing is body-only hex HMAC-SHA256,
+# which Hermes accepts under the Linear scheme, read from the header named exactly "linear-signature"
+# (no X- prefix). Trust boundary: this webhook is cluster-local (Grafana -> hermes-webhook svc),
+# HMAC-authenticated, and idempotent (delivery_id dedupe); the accepted trade-off is the loss of the
+# timestamp replay guard. To restore replay protection, add a native Grafana scheme to Hermes V2
+# (colon separator) and switch these headers back to X-Webhook-Signature-V2 + timestampHeader.
 contactPoints:
 - name: email
   orgId: 1
@@ -13,7 +22,7 @@ contactPoints:
   - disableResolveMessage: true
     settings:
       hmacConfig:
-        header: X-Webhook-Signature
+        header: linear-signature
         secret: ${GF_HERMES_WEBHOOK_HMAC_SECRET}
       httpMethod: POST
       maxAlerts: '10'
@@ -30,7 +39,7 @@ contactPoints:
   - disableResolveMessage: true
     settings:
       hmacConfig:
-        header: X-Webhook-Signature
+        header: linear-signature
         secret: ${GF_HERMES_WEBHOOK_HMAC_SECRET}
       httpMethod: POST
       maxAlerts: '10'

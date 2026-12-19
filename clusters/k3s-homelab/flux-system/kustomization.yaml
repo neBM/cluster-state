@@ -7,6 +7,7 @@ resources:
 - ingress-flux-webhook.yaml
 - receiver-cluster-state.yaml
 - kustomization-storage-nfs-csi.yaml
+- kustomization-gitlab-recovery-storage.yaml
 - kustomization-storage-classes.yaml
 - kustomization-storage.yaml
 - kustomization-storage-cosi.yaml
@@ -35,9 +36,11 @@ patches:
       value: 50m
 
 images:
+- name: "ghcr.io/fluxcd/helm-controller"
+  newTag: "v1.7.3"
 - name: "ghcr.io/fluxcd/source-controller"
-  newTag: "v1.9.6"
+  newTag: "v1.10.3"
 - name: "ghcr.io/fluxcd/kustomize-controller"
-  newTag: "v1.9.6"
+  newTag: "v1.10.3"
 - name: "ghcr.io/fluxcd/notification-controller"
   digest: "sha256:840f318265ee26f0d2c48a158bf7896b22aa4e998e320a18646309f0e40b15da"

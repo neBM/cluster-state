@@ -10,11 +10,13 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
+import textwrap
 from pathlib import Path
 from types import ModuleType
 
@@ -46,7 +48,7 @@ def fixture(parent: Path, name: str) -> Path:
     shutil.copytree(ROOT / "infrastructure", root / "infrastructure")
     (root / "scripts").mkdir(parents=True)
     for relative in (
-        "scripts/validate_kustomize.sh",
+        "scripts/validate_contracts.sh",
         "scripts/validate_hestia_ci_store_gc_alert.py",
         "scripts/test_validate_hestia_ci_store_gc_alert.py",
         ".gitlab-ci.yml",
@@ -113,16 +115,16 @@ def test_podman_runtime_paths(module: ModuleType) -> None:
 
     failures = []
     tmpdir_options = [line.strip() for line in script.splitlines() if line.strip().startswith("--tmpdir=")]
-    if tmpdir_options != ["--tmpdir=/tmp/libpod"]:
-        failures.append(f"global Podman tmpdir expected ['--tmpdir=/tmp/libpod'], got {tmpdir_options!r}")
+    if tmpdir_options != ["--tmpdir=/tmp/libpod", "--tmpdir=/tmp/libpod-vfs"]:
+        failures.append(f"overlay/VFS Podman tmpdirs are not isolated: {tmpdir_options!r}")
 
     root_options = [line.strip() for line in script.splitlines() if line.strip().startswith("--root=")]
-    expected_root_options = [f"--root={module.GC_MOUNT_PATH}"]
+    expected_root_options = [f"--root={module.GC_MOUNT_PATH}"] * 2
     if root_options != expected_root_options:
         failures.append(f"Podman graph root expected {expected_root_options!r}, got {root_options!r}")
 
     runroot_options = [line.strip() for line in script.splitlines() if line.strip().startswith("--runroot=")]
-    expected_runroot_options = [f"--runroot={module.GC_RUNROOT_PATH}"]
+    expected_runroot_options = [f"--runroot={module.GC_RUNROOT_PATH}", f"--runroot={module.GC_RUNROOT_PATH}/vfs"]
     if runroot_options != expected_runroot_options:
         failures.append(f"Podman runroot expected {expected_runroot_options!r}, got {runroot_options!r}")
 
@@ -248,13 +250,19 @@ def test_runtime_gate(module: ModuleType) -> None:
             "  if [ \"$1\" = --output ]; then output=$2; shift 2; else shift; fi\n"
             "done\n"
             "cp \"$PODS_FIXTURE\" \"$output\"\n"
+            "if [ -n \"${PODS_NEXT_FIXTURE:-}\" ]; then cp \"$PODS_NEXT_FIXTURE\" \"$PODS_FIXTURE\"; fi\n"
         )
+        (bin_dir / "sleep").write_text("#!/usr/bin/env bash\nexit 0\n")
         (bin_dir / "podman").write_text(
             "#!/usr/bin/env bash\n"
             "set -euo pipefail\n"
             "if [[ \" $* \" == *\" ps -a --external \"* ]]; then\n"
             "  printf 'READ %s\\n' \"$*\" >>\"$PODMAN_CALLS\"\n"
-            "  cat \"$EXTERNAL_FIXTURE\"\n"
+            "  if [[ \" $* \" == *\" --storage-driver=vfs \"* ]]; then\n"
+            "    cat \"$VFS_EXTERNAL_FIXTURE\"\n"
+            "  else\n"
+            "    cat \"$EXTERNAL_FIXTURE\"\n"
+            "  fi\n"
             "else\n"
             "  printf 'MUTATE %s\\n' \"$*\" >>\"$PODMAN_CALLS\"\n"
             "fi\n"
@@ -262,16 +270,100 @@ def test_runtime_gate(module: ModuleType) -> None:
         for executable in bin_dir.iterdir():
             executable.chmod(0o755)
 
-        script = module.GC_SCRIPT.replace(module.SA_TOKEN_PATH, str(token)).replace(module.SA_CA_PATH, str(ca))
+        # Reuse FakeAPI and the real shared API gate; only input I/O is fake.
+        driver = root / 'gc-fixture.py'
+        driver.write_text(textwrap.dedent('''
+            import importlib.util, io, json, os, sys
+            from pathlib import Path
+            from unittest.mock import patch
+            sys.path.insert(0, str(Path(FIXTURES).parent))
+            spec = importlib.util.spec_from_file_location('fixtures', FIXTURES)
+            f = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(f)
+            t = f.AdmissionTests()
+            t.setUp()
+            scheduled = os.environ.get('SCHEDULED_GC')
+            if scheduled:
+                t.scheduled_gc()
+            else:
+                t.add_gc()
+            gc = t.api.snapshot[-1]
+            gc['metadata'].update(uid='maintenance-uid', name='hestia-ci-store-gc-test')
+            me = f.a.pod_identity(gc)
+            if scheduled:
+                t.clock = t.slot + 1
+                if scheduled != 'missing':
+                    t.gl.pages['running'] = {'1': ([{'id': 8, 'status': 'running'}], {'X-Next-Page': ''})}
+                    def drain(_):
+                        assert t.gl.puts == [{'paused': True}]
+                        t.gl.pages.clear()
+                        t.clock += 2
+                    f.a.coordinate(t.store, t.gl, t.me, now=lambda: t.clock, sleep=drain)
+            def response(request, **kwargs):
+                path = Path(os.environ['PODS_FIXTURE'])
+                payload = json.loads(path.read_bytes())
+                namespace = request.full_url.split('/')[6]
+                for pod in payload['items']:
+                    pod['metadata']['namespace'] = ('ci-maintenance-worker' if pod['metadata']['uid'] == 'maintenance-uid' else 'ci')
+                payload['items'] = [p for p in payload['items'] if p['metadata']['namespace'] == namespace]
+                if namespace == 'ci-maintenance-worker' and os.environ.get('PODS_NEXT_FIXTURE'):
+                    path.write_bytes(Path(os.environ['PODS_NEXT_FIXTURE']).read_bytes())
+                return io.StringIO(json.dumps(payload))
+            original = f.r.wait_for_gate
+            with patch.object(f.r.ssl, 'create_default_context'), patch.object(Path, 'read_text', return_value='fixture-token'), patch.object(f.r.urllib.request, 'urlopen', response), patch.object(f.r, 'wait_for_gate', lambda fetch, uid: original(fetch, uid, sleep=lambda _: None)):
+                f.a.gc_claim(t.store, me, f.r.api_gate, now=lambda: t.clock)
+            assert t.state()['gc_holder']['identity'] == me
+            if scheduled:
+                assert t.state()['operation']['claimed'] is True
+                assert t.state()['operation']['worker'] == me
+            with Path(os.environ['PODMAN_CALLS']).open('a') as stream:
+                print('CLAIM', file=stream)
+            print('Kubernetes API gate passed')
+        ''').replace('FIXTURES', repr(str(ROOT / 'scripts/test_hestia_ci_admission.py'))))
+        resources = module.render(ROOT, "infrastructure/shared-services")
+        cronjob, = [r for r in resources if r.get('kind') == 'CronJob'
+                    and r.get('metadata', {}).get('name') == 'hestia-ci-store-gc']
+        production_script, = module.pod_spec(cronjob)['containers'][0]['args']
+        script = production_script.replace("/tmp/", str(root) + "/").replace('python3 -B /policy/maintenance-admission.py gc-claim', f'{sys.executable} -B {driver}')
         base_env = {
             "PATH": f"{bin_dir}:/usr/bin:/bin",
             "KUBERNETES_SERVICE_HOST": "127.0.0.1",
             "KUBERNETES_SERVICE_PORT_HTTPS": "443",
             "NODE_NAME": "hestia",
             "POD_UID": "maintenance-uid",
+            "POD_NAME": "hestia-ci-store-gc-test",
+            "POD_NAMESPACE": "ci-maintenance-worker",
+            "PYTHONDONTWRITEBYTECODE": "1",
             "PODMAN_CALLS": str(calls),
         }
         cases = (
+            ('scheduled-backlog-admitted', {'metadata': {'continue': ''}, 'items': [self_pod]},
+             stale_external, True, 'Kubernetes API gate passed', 3),
+            ('scheduled-missing', {'metadata': {'continue': ''}, 'items': [self_pod]},
+             [], False, 'GC admission missing', 0),
+            ('scheduled-pending-ci', {'metadata': {'continue': ''}, 'items': [self_pod,
+             pod('accepted', 'accepted-ci', 'Pending', '', {module.JOB_LABEL: 'true'})]},
+             [], False, 'active CI Pod', 0),
+            (
+                "self-pending-then-running",
+                {"metadata": {"continue": ""}, "items": [pod("maintenance-uid", "hestia-ci-store-gc-test", "Pending", "hestia", self_labels)]},
+                [], True, "Kubernetes API gate passed", 2,
+            ),
+            (
+                "self-pending-timeout",
+                {"metadata": {"continue": ""}, "items": [pod("maintenance-uid", "hestia-ci-store-gc-test", "Pending", "hestia", self_labels)]},
+                [], False, "maintenance Pod did not become Running", 0,
+            ),
+            (
+                "self-pending-active-job",
+                {"metadata": {"continue": ""}, "items": [pod("maintenance-uid", "hestia-ci-store-gc-test", "Pending", "hestia", self_labels), pod("job-1", "runner-a", "Running", "hestia", {module.JOB_LABEL: "true"})]},
+                [], False, "active GitLab job pod(s) block cleanup", 0,
+            ),
+            (
+                "self-terminating",
+                {"metadata": {"continue": ""}, "items": [self_pod | {"metadata": {"uid": "maintenance-uid", "name": "hestia-ci-store-gc-test", "labels": self_labels, "deletionTimestamp": "2026-01-01T00:00:00Z"}}]},
+                [], False, "maintenance Pod identity is inconsistent", 0,
+            ),
             (
                 "active-running",
                 {"metadata": {"continue": ""}, "items": [self_pod, pod("job-1", "runner-a-project-1-concurrent-0-x", "Running", "hestia", {module.JOB_LABEL: "true"})]},
@@ -337,13 +429,34 @@ def test_runtime_gate(module: ModuleType) -> None:
                 1,
             ),
         )
+        invalid_cases = (
+            ('recent', recent_external, 'recent external container'),
+            ('shape', {}, 'invalid shape'),
+            ('item', [None], 'invalid item'),
+            ('id', [{'Id': '--all', 'Created': 1}], 'identity is invalid'),
+            ('created', [{'Id': stale_id, 'Created': True}], 'identity is invalid'),
+        )
+        cases += tuple(
+            (f'{driver}-external-{name}', {'metadata': {'continue': ''}, 'items': [self_pod]},
+             external, False, expected, 1 if driver == 'overlay' else 3)
+            for driver in ('overlay', 'vfs') for name, external, expected in invalid_cases
+        )
         for name, pods, external, should_succeed, expected, expected_mutations in cases:
             pods_fixture = root / f"{name}-pods.json"
             external_fixture = root / f"{name}-external.json"
             pods_fixture.write_text(json.dumps(pods))
-            external_fixture.write_text(json.dumps(external))
+            external_fixture.write_text(json.dumps([] if name.startswith('vfs-') else external))
+            vfs_external_fixture = root / f"{name}-vfs-external.json"
+            vfs_external_fixture.write_text(json.dumps(external))
             calls.unlink(missing_ok=True)
-            env = base_env | {"PODS_FIXTURE": str(pods_fixture), "EXTERNAL_FIXTURE": str(external_fixture)}
+            env = base_env | {"PODS_FIXTURE": str(pods_fixture), "EXTERNAL_FIXTURE": str(external_fixture),
+                              "VFS_EXTERNAL_FIXTURE": str(vfs_external_fixture)}
+            if name.startswith('scheduled-'):
+                env['SCHEDULED_GC'] = 'missing' if name == 'scheduled-missing' else 'admitted'
+            if name == "self-pending-then-running":
+                next_fixture = root / "running-pods.json"
+                next_fixture.write_text(json.dumps({"metadata": {"continue": ""}, "items": [self_pod]}))
+                env["PODS_NEXT_FIXTURE"] = str(next_fixture)
             result = subprocess.run(
                 ["/bin/bash", "-ceu", "--", script],
                 capture_output=True,
@@ -354,10 +467,42 @@ def test_runtime_gate(module: ModuleType) -> None:
             combined = result.stdout + result.stderr
             call_lines = calls.read_text().splitlines() if calls.is_file() else []
             mutations = [line for line in call_lines if line.startswith("MUTATE ")]
+            if should_succeed:
+                expected_mutations *= 2
+                expected_calls = ['CLAIM']
+                for storage_driver in ('overlay', 'vfs'):
+                    options = [f'--tmpdir={root}/libpod' + ('-vfs' if storage_driver == 'vfs' else ''),
+                               f'--root={module.GC_MOUNT_PATH}',
+                               f'--runroot={module.GC_RUNROOT_PATH}' + ('/vfs' if storage_driver == 'vfs' else ''),
+                               f'--storage-driver={storage_driver}']
+                    if storage_driver == 'vfs':
+                        options.append('--transient-store')
+                    prefix = ' '.join(options)
+                    expected_calls.extend([
+                        f'MUTATE {prefix} container prune --force --filter until=168h',
+                        f'READ {prefix} ps -a --external --filter until=168h --format json',
+                    ])
+                    if external:
+                        expected_calls.append(f'MUTATE {prefix} rm --force {stale_id}')
+                    expected_calls.append(f'MUTATE {prefix} image prune --all --force --filter until=168h')
+                    if f'CI store GC driver={storage_driver}' not in combined:
+                        raise AssertionError(f'{name}: missing {storage_driver} log marker')
+                if [shlex.split(line) for line in call_lines] != [shlex.split(line) for line in expected_calls]:
+                    raise AssertionError(f'{name}: driver commands/admission order differ: {call_lines}')
+            elif mutations:
+                if not call_lines or call_lines[0] != 'CLAIM':
+                    raise AssertionError(f'{name}: mutation preceded shared admission: {call_lines}')
+                if any(' rm --force ' in line or 'image prune' in line for line in mutations
+                       if f'--storage-driver={"vfs" if name.startswith("vfs-") else "overlay"}' in line):
+                    raise AssertionError(f'{name}: unsafe cleanup after refused external discovery: {call_lines}')
             if should_succeed != (result.returncode == 0):
                 raise AssertionError(f"{name}: unexpected exit {result.returncode}:\n{combined}")
             if len(mutations) != expected_mutations:
                 raise AssertionError(f"{name}: expected {expected_mutations} mutations, got {call_lines}")
+            expected = {'active GitLab job pod(s) block cleanup': 'active CI Pod',
+                        'maintenance Pod identity is inconsistent': 'inconsistent maintenance Pod identity',
+                        'pod list is incomplete': 'incomplete namespace Pod list',
+                        'maintenance Pod is absent': 'wrong worker Pod identity'}.get(expected, expected)
             if expected not in combined:
                 raise AssertionError(f"{name}: expected {expected!r}, got:\n{combined}")
             if name == "stale-external":
@@ -368,8 +513,35 @@ def test_runtime_gate(module: ModuleType) -> None:
             print(f"PASS runtime gate {name}")
 
 
+def test_maintenance_warning(module: ModuleType) -> None:
+    document = module.yaml.safe_load((ROOT / 'infrastructure/observability-ui/grafana/_grafana_alert_rules.yaml').read_text())
+    checks = module.Checks()
+    module.validate_maintenance_alert(document, checks)
+    if checks.errors:
+        raise AssertionError(checks.errors)
+    rule = next(r for g in document['groups'] for r in g['rules'] if r['uid'] == 'hestia-ci-maintenance-recovery-api')
+    for field, value in (('labels', {'severity': 'critical'}), ('noDataState', 'OK')):
+        old = rule[field]
+        rule[field] = value
+        checks = module.Checks()
+        module.validate_maintenance_alert(document, checks)
+        if not checks.errors:
+            raise AssertionError('maintenance unsafe warning mutation accepted')
+        rule[field] = old
+    print('PASS maintenance warning contract and mutations')
+    query = rule['data'][0]['model']
+    original = query['expr']
+    query['expr'] = original.replace('ci|ci-maintenance|ci-maintenance-worker', 'ci|ci-maintenance')
+    checks = module.Checks()
+    module.validate_maintenance_alert(document, checks)
+    if not checks.errors:
+        raise AssertionError('maintenance worker namespace omission accepted')
+    query['expr'] = original
+
+
 def main() -> int:
     module = load_validator()
+    test_maintenance_warning(module)
     test_podman_runtime_paths(module)
     clean = run(ROOT)
     if clean.returncode:
@@ -379,19 +551,31 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="hestia-validator-") as temporary:
         parent = Path(temporary)
         gc = "infrastructure/shared-services/gitlab-runner/ci/cronjob-ci-hestia-ci-store-gc.yaml"
+        control = 'infrastructure/shared-services/gitlab-runner/ci/cronjob-ci-hestia-ci-store-gc-admission.yaml'
         role = "infrastructure/shared-services/gitlab-runner/ci/role-ci-hestia-ci-store-gc.yaml"
         alert = "infrastructure/observability-ui/grafana/_grafana_alert_rules.yaml"
-        wrapper = "scripts/validate_kustomize.sh"
+        wrapper = "scripts/validate_contracts.sh"
         mutations = (
+            ('gc-control-late-schedule', control, 'schedule: 16 4 * * *', 'schedule: 17 4 * * *', 'GC control pins and schedule'),
+            ('gc-control-wrong-sa', control, 'serviceAccountName: hestia-ci-maintenance-admission', 'serviceAccountName: hestia-ci-store-gc', 'GC control pins and schedule'),
+            ('gc-control-expanded-deadline', control, 'activeDeadlineSeconds: 1380', 'activeDeadlineSeconds: 1800', 'GC control pins and schedule'),
+            ('gc-control-escalation', control, 'allowPrivilegeEscalation: false', 'allowPrivilegeEscalation: true', 'GC control pins and schedule'),
             ("gc-aliased-graph-root-mount", gc, f"            - mountPath: {module.GC_MOUNT_PATH}\n              name: podman-storage\n", "            - mountPath: /var/lib/containers/storage\n              name: podman-storage\n", "GC volumeMounts"),
-            ("gc-aliased-graph-root-option", gc, f"                --root={module.GC_MOUNT_PATH}\n", "                --root=/var/lib/containers/storage\n", "GC script"),
-            ("gc-wrong-runroot-option", gc, f"                --runroot={module.GC_RUNROOT_PATH}\n", "                --runroot=/run/containers/storage\n", "GC script"),
+            ("gc-aliased-graph-root-option", gc, f"                  --root={module.GC_MOUNT_PATH}\n                  --runroot={module.GC_RUNROOT_PATH}\n", f"                  --root=/var/lib/containers/storage\n                  --runroot={module.GC_RUNROOT_PATH}\n", "GC script"),
+            ("gc-wrong-runroot-option", gc, f"                  --runroot={module.GC_RUNROOT_PATH}\n", "                  --runroot=/run/containers/storage\n", "GC script"),
             ("gc-wrong-target", gc, f"              path: {module.GC_HOST_PATH}\n              type: Directory\n            name: podman-storage\n", "              path: /var/lib/ci-containers-nocow\n              type: Directory\n            name: podman-storage\n", "GC volumes"),
             ("gc-cache-scope", gc, f"              path: {module.GC_HOST_PATH}\n              type: Directory\n            name: podman-storage\n", "              path: /var/lib/ci-cache-nocow\n              type: Directory\n            name: podman-storage\n", "GC volumes"),
             ("gc-hostpath-widening", gc, f"              path: {module.GC_HOST_PATH}\n              type: Directory\n            name: podman-storage\n", f"              path: {module.GC_HOST_PATH}\n              type: Directory\n            name: podman-storage\n          - hostPath:\n              path: /var/lib/ci-cache-nocow\n              type: Directory\n            name: extra-host-storage\n", "GC volumes"),
-            ("gc-missing-podman-tmpdir", gc, "                --tmpdir=/tmp/libpod\n", "", "GC script"),
-            ("gc-wrong-podman-tmpdir", gc, "                --tmpdir=/tmp/libpod\n", "                --tmpdir=/run/libpod\n", "GC script"),
-            ("gc-duplicate-podman-tmpdir", gc, "                --tmpdir=/tmp/libpod\n", "                --tmpdir=/tmp/libpod\n                --tmpdir=/tmp/libpod\n", "GC script"),
+            ("gc-missing-podman-tmpdir", gc, "                  --tmpdir=/tmp/libpod\n", "", "GC script"),
+            ("gc-wrong-podman-tmpdir", gc, "                  --tmpdir=/tmp/libpod\n", "                  --tmpdir=/run/libpod\n", "GC script"),
+            ("gc-duplicate-podman-tmpdir", gc, "                  --tmpdir=/tmp/libpod\n", "                  --tmpdir=/tmp/libpod\n                  --tmpdir=/tmp/libpod\n", "GC script"),
+            ('gc-overlay-only', gc, 'for storage_driver in overlay vfs; do', 'for storage_driver in overlay; do', 'GC script'),
+            ('gc-vfs-wrong-driver', gc, '--storage-driver=vfs', '--storage-driver=overlay', 'GC script'),
+            ('gc-vfs-persistent-metadata', gc, '                    --transient-store\n', '', 'GC script'),
+            ('gc-vfs-shared-runroot', gc, '--runroot=/run/ci-containers-prune/vfs', '--runroot=/run/ci-containers-prune', 'GC script'),
+            ('gc-vfs-shared-tmpdir', gc, '--tmpdir=/tmp/libpod-vfs', '--tmpdir=/tmp/libpod', 'GC script'),
+            ('gc-container-no-age', gc, 'container prune --force --filter until=168h', 'container prune --force', 'GC script'),
+            ('gc-image-no-age', gc, 'image prune --all --force --filter until=168h', 'image prune --all --force', 'GC script'),
             ("gc-missing-tmpdir-environment", gc, "            - name: TMPDIR\n              value: /tmp\n", "", "GC container environment"),
             ("gc-wrong-tmpdir-environment", gc, "            - name: TMPDIR\n              value: /tmp\n", "            - name: TMPDIR\n              value: /var/tmp\n", "GC container environment"),
             ("gc-duplicate-tmpdir-environment", gc, "            - name: TMPDIR\n              value: /tmp\n", "            - name: TMPDIR\n              value: /tmp\n            - name: TMPDIR\n              value: /tmp\n", "GC container environment"),
@@ -422,14 +606,14 @@ def main() -> int:
             ("gc-duplicate-dev-shm-volume", gc, "          - emptyDir: {medium: Memory, sizeLimit: 64Mi}\n            name: dev-shm\n", "          - emptyDir: {medium: Memory, sizeLimit: 64Mi}\n            name: dev-shm\n          - emptyDir: {medium: Memory, sizeLimit: 64Mi}\n            name: dev-shm\n", "GC volumes"),
             ("gc-not-age-bounded", gc, "--filter until=168h --format json", "--filter until=24h --format json", "GC script"),
             ("gc-overlap", gc, "concurrencyPolicy: Forbid", "concurrencyPolicy: Allow", "CronJob concurrencyPolicy"),
-            ("gc-no-scheduler-lock", gc, 'matchLabels:\n                    ci.brmartin.co.uk/job: "true"\n                topologyKey:', 'matchLabels:\n                    ci.brmartin.co.uk/job: "false"\n                topologyKey:', "GC scheduler exclusion"),
+            ("gc-no-scheduler-lock", gc, 'matchLabels:\n                    ci.brmartin.co.uk/job: "true"\n                namespaces: [ci, ci-maintenance-worker]\n                topologyKey:', 'matchLabels:\n                    ci.brmartin.co.uk/job: "false"\n                namespaces: [ci, ci-maintenance-worker]\n                topologyKey:', "GC scheduler exclusion"),
             ("gc-mutable-image", gc, module.GC_IMAGE, "quay.io/podman/stable:v5.8.2", "GC image"),
-            ("gc-raw-delete", gc, "              podman_store=(", "              rm -rf /var/lib/containers/storage\n              podman_store=(", "GC must not raw-delete storage"),
-            ("gc-no-active-gate", gc, "/api/v1/namespaces/ci/pods?limit=500", "/api/v1/namespaces/ci/pods/does-not-exist", "GC script"),
+            ("gc-raw-delete", gc, "              for storage_driver in overlay vfs; do", "              rm -rf /var/lib/containers/storage\n              for storage_driver in overlay vfs; do", "GC must not raw-delete storage"),
+            ("gc-no-active-gate", gc, "python3 -B /policy/maintenance-admission.py gc-claim", "true", "GC script"),
             ("gc-no-external-cleanup", gc, "ps -a --external", "ps -a", "GC script"),
             ("gc-broad-rbac", role, "verbs:\n  - list", "verbs:\n  - list\n  - get", "GC Role rules"),
             ("gc-unprivileged", gc, "privileged: true", "privileged: false", "GC securityContext"),
-            ("gc-test-unlocked", wrapper, 'uv --no-config run --locked --script "${repo_root}/scripts/test_validate_hestia_ci_store_gc_alert.py"', 'python3 "${repo_root}/scripts/test_validate_hestia_ci_store_gc_alert.py"', "validate_kustomize GC/alert test call count"),
+            ("gc-test-unlocked", wrapper, 'uv --no-config run --locked --script "${repo_root}/scripts/test_validate_hestia_ci_store_gc_alert.py"', 'python3 "${repo_root}/scripts/test_validate_hestia_ci_store_gc_alert.py"', "validate_contracts GC/alert test call count"),
             ("alert-wrong-mount", alert, 'expr: |-\n                    (\n                      label_replace(\n                        min by(instance) (\n                          (\n                            node_filesystem_avail_bytes{job="kubernetes-service-endpoints",app_kubernetes_io_name="node-exporter",mountpoint="/srv/noisy",fstype="xfs"}', 'expr: |-\n                    (\n                      label_replace(\n                        min by(instance) (\n                          (\n                            node_filesystem_avail_bytes{job="kubernetes-service-endpoints",app_kubernetes_io_name="node-exporter",mountpoint="/srv/noisy-bind",fstype="xfs"}', "alert PromQL"),
             ("alert-wrong-job", alert, 'expr: |-\n                    (\n                      label_replace(\n                        min by(instance) (\n                          (\n                            node_filesystem_avail_bytes{job="kubernetes-service-endpoints"', 'expr: |-\n                    (\n                      label_replace(\n                        min by(instance) (\n                          (\n                            node_filesystem_avail_bytes{job="kubernetes-pods"', "alert PromQL"),
             ("alert-wrong-node", alert, 'max by(internal_ip, node) (kube_node_info{node="hestia"})\n                    )\n                    or', 'max by(internal_ip, node) (kube_node_info{node="nyx"})\n                    )\n                    or', "alert PromQL"),

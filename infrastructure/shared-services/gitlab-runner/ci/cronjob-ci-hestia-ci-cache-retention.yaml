@@ -1,0 +1,114 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: hestia-ci-cache-retention
+  namespace: ci-maintenance-worker
+  labels:
+    app: hestia-ci-cache-retention
+spec:
+  schedule: 47 * * * *
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 1800
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  suspend: false
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 1800
+      backoffLimit: 0
+      # Self-clean finished pods promptly. They carry ci.brmartin.co.uk/job=true
+      # and their podAntiAffinity spans [ci, ci-maintenance-worker]; without a TTL
+      # a finished pod lingers until history-limit eviction (~4h for the hourly
+      # run) and starves the one-job-per-node slot on hestia, blocking all amd64 CI.
+      ttlSecondsAfterFinished: 300
+      template:
+        metadata:
+          labels:
+            app: hestia-ci-cache-retention
+            ci.brmartin.co.uk/job: "true"
+            ci.brmartin.co.uk/maintenance: "true"
+        spec:
+          hostPID: false
+          shareProcessNamespace: false
+          automountServiceAccountToken: true
+          serviceAccountName: hestia-ci-maintenance-worker
+          nodeSelector:
+            kubernetes.io/arch: amd64
+            kubernetes.io/hostname: hestia
+          affinity:
+            podAntiAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+              - labelSelector:
+                  matchLabels:
+                    ci.brmartin.co.uk/job: "true"
+                namespaces: [ci, ci-maintenance-worker]
+                topologyKey: kubernetes.io/hostname
+          restartPolicy: Never
+          containers:
+          - name: retention
+            image: ghcr.io/astral-sh/uv@sha256:d21c2dd538d409d050027f67cd09f0b84882cf59072cf77720b15e21f3fe6af5
+            imagePullPolicy: IfNotPresent
+            command: [/usr/local/bin/python3, -B, /policy/cache-retention.py]
+            args: [--execute]
+            env:
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: POD_UID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.uid
+            resources:
+              requests:
+                cpu: 10m
+                memory: 64Mi
+              limits:
+                cpu: 500m
+                memory: 512Mi
+            securityContext:
+              # Same host-proc observation as before, but private Python PID1:
+              # namespace teardown retires UV before container-terminal recovery.
+              # No additional capability, runtime store, socket or host root.
+              privileged: true
+              allowPrivilegeEscalation: true
+              readOnlyRootFilesystem: true
+              runAsUser: 0
+              runAsGroup: 0
+              runAsNonRoot: false
+            volumeMounts:
+            - name: host-proc
+              mountPath: /host/proc
+              readOnly: true
+            - name: builds
+              mountPath: /var/lib/ci-builds-nocow
+            - name: cache
+              mountPath: /var/lib/ci-cache-nocow
+            - name: policy
+              mountPath: /policy
+              readOnly: true
+          volumes:
+          - name: host-proc
+            hostPath:
+              path: /proc
+              type: Directory
+          - name: builds
+            hostPath:
+              path: /var/lib/ci-builds-nocow
+              type: Directory
+          - name: cache
+            hostPath:
+              path: /var/lib/ci-cache-nocow
+              type: Directory
+          - name: policy
+            configMap:
+              name: hestia-ci-cache-retention
