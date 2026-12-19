@@ -6,14 +6,30 @@
     enable_service_links = false
 
     # Shared resource defaults for build containers.
-    # Runner-specific CPU requests and limits live in each runner variant.
+    # Runner-specific CPU shares live in each runner variant; no CPU quotas.
     memory_request = "512Mi"
     memory_limit = "6Gi"
+
+    # Allow jobs to raise their memory request via KUBERNETES_MEMORY_REQUEST.
+    # GitLab Runner ignores that variable unless the matching
+    # *_overwrite_max_allowed is set. verify:web:lint requests 4Gi (cold typed
+    # lint peaks near 4.8 GiB RSS at --concurrency 2) so the scheduler keeps it
+    # off the 8 GiB arm64 node; memory_limit still bounds the pod at 6Gi.
+    memory_request_overwrite_max_allowed = "4Gi"
 
     # Helper container resources.
     helper_cpu_request = "50m"
     helper_memory_request = "128Mi"
-    helper_memory_limit = "256Mi"
+    # Helper runs get_sources (git fetch/clone). index-pack memory scales with
+    # object count, not pack bytes: 256Mi OOMKilled checkout of the 48MiB /
+    # 3.2k-commit iris repo (exit 137 at "Fetching changes"). 1Gi fits the fetch
+    # with headroom; 1 job/node (hard anti-affinity) keeps node memory safe.
+    helper_memory_limit = "1Gi"
+
+    # Applied to every injected and job-declared service (including Kubedock).
+    # Existing service memory limits remain unchanged; do not silently cap DinD.
+    service_cpu_request = "25m"
+    service_memory_request = "64Mi"
 
     # Allow a queued job to wait through one bounded competing-job slot.
     poll_interval = 1

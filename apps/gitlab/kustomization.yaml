@@ -13,9 +13,9 @@ resources:
 - deployment-default-gitlab-registry.yaml
 - deployment-default-gitlab-sidekiq.yaml
 - deployment-default-gitlab-webservice.yaml
-- deployment-default-gitlab-workhorse.yaml
 - ingressroute-default-gitlab.yaml
 - ingressroute-default-gitlab-registry.yaml
+- gateway-registry.yaml
 - persistentvolumeclaim-default-gitlab-registry-sw.yaml
 - persistentvolumeclaim-default-gitlab-repositories-sw.yaml
 - persistentvolumeclaim-default-gitlab-shared-sw.yaml
@@ -24,7 +24,6 @@ resources:
 - service-default-gitlab-kas.yaml
 - service-default-gitlab-redis.yaml
 - service-default-gitlab-registry.yaml
-- service-default-gitlab-registry-internal.yaml
 - service-default-gitlab-webservice.yaml
 - service-default-gitlab-workhorse.yaml
 - job-default-gitlab-migrations.yaml
@@ -34,9 +33,9 @@ generatorOptions:
 configMapGenerator:
 - name: gitlab-release
   literals:
-  - appVersion=v19.3.0
+  - appVersion=v19.5.5
   # renovate: datasource=docker depName=registry.gitlab.com/gitlab-org/build/cng/gitlab-webservice-ce
-  - migrationVersion=v19.4.1
+  - migrationVersion=v19.5.5
   - migrationRunSuffix=r1
 replacements:
 - source:
@@ -119,15 +118,8 @@ replacements:
       kind: Deployment
       name: gitlab-webservice
     fieldPaths:
-    - spec.template.spec.containers.0.image
-    options:
-      delimiter: ':'
-      index: 1
-  - select:
-      kind: Deployment
-      name: gitlab-workhorse
-    fieldPaths:
-    - spec.template.spec.containers.0.image
+    - spec.template.spec.containers.[name=webservice].image
+    - spec.template.spec.containers.[name=workhorse].image
     options:
       delimiter: ':'
       index: 1
@@ -141,17 +133,11 @@ images:
 # between webservice, sidekiq, and migrations.
 patches:
 - path: patch-gitlab-rails-runtime-deployments.yaml
-  target:
-    kind: Deployment
-    labelSelector: gitlab.com/rails-runtime=true
 - path: patch-gitlab-rails-runtime-job.yaml
   target:
     kind: Job
     labelSelector: gitlab.com/rails-runtime=true
 - path: patch-gitlab-rails-registry-auth-deployment.yaml
-  target:
-    kind: Deployment
-    labelSelector: gitlab.com/rails-registry-auth=true
 - path: patch-gitlab-rails-registry-auth-job.yaml
   target:
     kind: Job

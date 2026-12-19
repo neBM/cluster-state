@@ -35,9 +35,9 @@ spec:
       automountServiceAccountToken: true
       containers:
       - args:
-        - weed volume -dir=/data -max=0 -mserver=seaweedfs-master:9333 -filer=seaweedfs-filer:18888 -port=8080
+        - weed volume -dir=/data -max=0 -mserver=seaweedfs-master:9333 -port=8080
           -port.grpc=18080 -dataCenter=home -rack=$NODE_NAME -ip=$POD_IP -metricsPort=9324
-          -metricsIp=0.0.0.0
+          -metricsIp=0.0.0.0 -compactionMBps=50 -compactionMaxParallelCommits=1
         command:
         - sh
         - -c
@@ -90,7 +90,7 @@ spec:
             memory: 1Gi
           requests:
             cpu: 100m
-            memory: 640Mi
+            memory: 512Mi
         terminationMessagePath: /dev/termination-log
         terminationMessagePolicy: File
         volumeMounts:

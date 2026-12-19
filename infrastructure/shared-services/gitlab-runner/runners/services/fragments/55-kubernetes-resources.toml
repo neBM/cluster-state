@@ -1,4 +1,0 @@
-  # Bound dedicated service jobs to one core so they keep the same control-plane
-  # safety envelope as the other build runners.
-  cpu_request = "1000m"
-  cpu_limit = "1000m"

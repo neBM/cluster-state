@@ -22,10 +22,28 @@ spec:
       annotations:
         elastic.co/dataset: kubernetes.container_logs.gitlab
       labels:
+        spread-group: heavy
         app: gitlab
         component: sidekiq
     spec:
+      topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: ScheduleAnyway
+        labelSelector:
+          matchLabels:
+            spread-group: heavy
       automountServiceAccountToken: true
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: kubernetes.io/hostname
+                operator: NotIn
+                values:
+                - nyx
+
       containers:
       - env:
         - name: CONFIG_TEMPLATE_DIRECTORY

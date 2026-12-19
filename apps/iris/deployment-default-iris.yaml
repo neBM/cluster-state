@@ -28,8 +28,29 @@ spec:
         managed-by: terraform
     spec:
       automountServiceAccountToken: true
+      initContainers:
+      - name: download-dirs-init
+        image: registry.brmartin.co.uk/ben/iris
+        command: ["sh", "-c", "chmod 0700 /data/iris/downloads/candidates /data/iris/downloads/artifacts"]
+        volumeMounts:
+        - mountPath: /data/iris/downloads/candidates
+          mountPropagation: None
+          name: download-candidates
+        - mountPath: /data/iris/downloads/artifacts
+          mountPropagation: None
+          name: download-artifacts
       containers:
       - env:
+        - name: IRIS_MODE
+          value: normal
+        - name: DOWNLOAD_CANDIDATE_DIR
+          value: /data/iris/downloads/candidates
+        - name: DOWNLOAD_ARTIFACT_DIR
+          value: /data/iris/downloads/artifacts
+        - name: DOWNLOAD_PREP_EXECUTOR_SLOT
+          value: iris-0
+        - name: DOWNLOAD_PREP_EXPECTED_SLOTS
+          value: iris-0
         - name: REDIS_URL
           value: redis://iris-valkey.default.svc.cluster.local:6379/0
         - name: AUTH_PROVIDERS
@@ -56,8 +77,14 @@ spec:
           value: Movies:/media/downloads/media/Movies,TV:/media/downloads/media/TV
         - name: IMAGE_CACHE_DIR
           value: /data/iris/images
-        - name: HLS_TMP_BASE_DIR
-          value: /data/iris/hls-sessions
+        - name: STREAM_WORKER_CONTROL_ADDR
+          value: iris-stream-worker.default.svc.cluster.local:9090
+        - name: STREAM_WORKER_MEDIA_URL
+          value: http://iris-stream-worker.default.svc.cluster.local:9091
+        - name: STREAM_WORKER_DECODE_POLICY
+          value: preferred
+        - name: STREAM_WORKER_ENCODE_POLICY
+          value: preferred
         - name: DB_MAX_CONNS
           value: '6'
         - name: MAX_CONCURRENT_SESSIONS
@@ -152,8 +179,6 @@ spec:
           successThreshold: 1
           timeoutSeconds: 1
         resources:
-          claims:
-          - name: transcode
           limits:
             memory: 1Gi
           requests:
@@ -174,9 +199,6 @@ spec:
         - mountPath: /data/iris/images
           mountPropagation: HostToContainer
           name: image-cache
-        - mountPath: /data/iris/hls-sessions
-          mountPropagation: None
-          name: hls-tmp
         - mountPath: /media
           mountPropagation: None
           name: media
@@ -185,13 +207,16 @@ spec:
           mountPropagation: None
           name: media-tv
           readOnly: true
+        - mountPath: /data/iris/downloads/candidates
+          mountPropagation: None
+          name: download-candidates
+        - mountPath: /data/iris/downloads/artifacts
+          mountPropagation: None
+          name: download-artifacts
       dnsPolicy: ClusterFirst
       enableServiceLinks: true
       imagePullSecrets:
       - name: gitlab-registry
-      resourceClaims:
-      - name: transcode
-        resourceClaimName: iris-transcode
       restartPolicy: Always
       schedulerName: default-scheduler
       securityContext: {}
@@ -201,8 +226,6 @@ spec:
       - name: image-cache
         persistentVolumeClaim:
           claimName: iris-image-cache-windsor
-      - emptyDir: {}
-        name: hls-tmp
       - name: media
         persistentVolumeClaim:
           claimName: iris-synology-media
@@ -211,3 +234,7 @@ spec:
         persistentVolumeClaim:
           claimName: media-windsor-tv
           readOnly: true
+      - name: download-candidates
+        emptyDir: {}
+      - name: download-artifacts
+        emptyDir: {}

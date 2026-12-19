@@ -30,8 +30,6 @@ spec:
           value: glitchtip.brmartin.co.uk
         - name: CSRF_TRUSTED_ORIGINS
           value: https://glitchtip.brmartin.co.uk
-        - name: GLITCHTIP_EMBED_WORKER
-          value: 'true'
         - name: SKIP_INIT
           value: 'true'
         - name: VALKEY_URL
@@ -124,8 +122,6 @@ spec:
           value: glitchtip.brmartin.co.uk
         - name: CSRF_TRUSTED_ORIGINS
           value: https://glitchtip.brmartin.co.uk
-        - name: GLITCHTIP_EMBED_WORKER
-          value: 'true'
         - name: SKIP_INIT
           value: 'true'
         - name: VALKEY_URL

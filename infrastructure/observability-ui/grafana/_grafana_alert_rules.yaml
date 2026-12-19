@@ -344,7 +344,7 @@ groups:
           execErrState: OK
           for: 5m
           annotations:
-            description: The canonical node-exporter service-endpoint series reports {{ $values.A.Value }}% available on {{ $values.A.Labels.node }} {{ $values.A.Labels.instance }} for /srv/noisy, or the expected series is missing and represented as 0%. Investigate the Hestia CI Podman store; do not delete CI cache/build data or k3s/containerd state.
+            description: The canonical node-exporter service-endpoint series reports {{ $values.A.Value }}% available on {{ $values.A.Labels.node }} {{ $values.A.Labels.instance }} for /srv/noisy, or the expected series is missing and represented as 0%. Use ci-maintenance-worker/hestia-ci-store-gc for Podman images and ci-maintenance-worker/hestia-ci-cache-retention for bounded idle cache/workspace retention; never delete k3s/containerd, Docker, or PVC state.
             summary: Hestia /srv/noisy is below 15% available or its canonical metric is missing
           labels:
             severity: critical
@@ -658,7 +658,7 @@ groups:
                 datasource:
                     type: prometheus
                     uid: prometheus
-                expr: sum by(instance, kubernetes_name, kubernetes_namespace, collection) (SeaweedFS_volumeServer_read_only_volumes{job="kubernetes-service-endpoints",kubernetes_name="seaweedfs-volume",kubernetes_namespace="default",type="IsReadOnly"})
+                expr: sum by(instance, kubernetes_name, kubernetes_namespace, collection) (SeaweedFS_volumeServer_read_only_volumes{job="kubernetes-service-endpoints",kubernetes_name="seaweedfs-volume",kubernetes_namespace="default",type="IsReadOnly",collection!="loki"})
                 instant: true
                 intervalMs: 1000
                 maxDataPoints: 43200
@@ -1039,6 +1039,233 @@ groups:
           annotations:
             description: default/restic-repo-maintenance has not completed successfully for more than 8 days. This is retention/check maintenance only; do not page it as missing backup coverage unless restic-critical-pvc-backup is also stale.
             summary: Restic repository maintenance has been stale for more than 8 days
+          labels:
+            severity: warning
+          isPaused: false
+        - uid: gitlab-native-backup-failed-api
+          title: GitLab Native Backup Job Failed
+          condition: C
+          data:
+            - refId: A
+              relativeTimeRange:
+                from: 600
+                to: 0
+              datasourceUid: prometheus
+              model:
+                datasource:
+                    type: prometheus
+                    uid: prometheus
+                # Compare attempt starts, not retained failure counts. Forbid prevents overlap.
+                expr: >-
+                  (
+                    max by(namespace) (
+                      kube_job_status_start_time{namespace="default"}
+                      and on(namespace, job_name) (kube_job_failed{namespace="default",condition="true"} == 1)
+                      and on(namespace, job_name) (kube_job_owner{namespace="default",owner_kind="CronJob",owner_name="gitlab-helm-toolbox-backup",owner_is_controller="true"} == 1)
+                    )
+                    > on(namespace)
+                    (
+                      max by(namespace) (
+                        kube_job_status_start_time{namespace="default"}
+                        and on(namespace, job_name) (kube_job_complete{namespace="default",condition="true"} == 1)
+                        and on(namespace, job_name) (kube_job_owner{namespace="default",owner_kind="CronJob",owner_name="gitlab-helm-toolbox-backup",owner_is_controller="true"} == 1)
+                      )
+                      or on(namespace)
+                      (0 * (max by(namespace) (kube_cronjob_spec_suspend{namespace="default",cronjob="gitlab-helm-toolbox-backup"}) == 0))
+                    )
+                  )
+                  and on(namespace) (max by(namespace) (kube_cronjob_spec_suspend{namespace="default",cronjob="gitlab-helm-toolbox-backup"}) == 0)
+                instant: true
+                intervalMs: 1000
+                maxDataPoints: 43200
+                refId: A
+            - refId: C
+              datasourceUid: "-100"
+              model:
+                conditions:
+                    - evaluator:
+                        params:
+                            - 0
+                        type: gt
+                datasource:
+                    type: __expr__
+                    uid: "-100"
+                expression: A
+                intervalMs: 1000
+                maxDataPoints: 43200
+                refId: C
+                type: threshold
+          noDataState: OK
+          execErrState: OK
+          for: 5m
+          annotations:
+            description: default/gitlab-helm-toolbox-backup has a failed native backup/publication/cleanup Job newer than its latest completed successful Job (or no success). Inspect backup Job logs and private producer diagnostics; this is backup failure, not GitLab application failure. A later successful Job suppresses retained older failures. Intentionally absent or suspended preparation does not alert.
+            summary: GitLab native backup Job failed without a later successful run
+          labels:
+            severity: warning
+          isPaused: false
+        - uid: gitlab-native-backup-stale-api
+          title: GitLab Native Backup Recovery Stale or Missing
+          condition: C
+          data:
+            - refId: A
+              relativeTimeRange:
+                from: 600
+                to: 0
+              datasourceUid: prometheus
+              model:
+                datasource:
+                    type: prometheus
+                    uid: prometheus
+                # Start of a completed successful Job is BEFORE its qualified NAS publication.
+                # Missing success becomes epoch zero, not NoData or the zero-valued suspend metric.
+                expr: >-
+                  (
+                    time() -
+                    (
+                      max by(namespace) (
+                        kube_job_status_start_time{namespace="default"}
+                        and on(namespace, job_name) (kube_job_complete{namespace="default",condition="true"} == 1)
+                        and on(namespace, job_name) (kube_job_owner{namespace="default",owner_kind="CronJob",owner_name="gitlab-helm-toolbox-backup",owner_is_controller="true"} == 1)
+                      )
+                      or on(namespace)
+                      (0 * (max by(namespace) (kube_cronjob_spec_suspend{namespace="default",cronjob="gitlab-helm-toolbox-backup"}) == 0))
+                    )
+                  )
+                  and on(namespace) (max by(namespace) (kube_cronjob_spec_suspend{namespace="default",cronjob="gitlab-helm-toolbox-backup"}) == 0)
+                instant: true
+                intervalMs: 1000
+                maxDataPoints: 43200
+                refId: A
+            - refId: C
+              datasourceUid: "-100"
+              model:
+                conditions:
+                    - evaluator:
+                        params:
+                            - 93600
+                        type: gt
+                datasource:
+                    type: __expr__
+                    uid: "-100"
+                expression: A
+                intervalMs: 1000
+                maxDataPoints: 43200
+                refId: C
+                type: threshold
+          noDataState: OK
+          execErrState: OK
+          for: 0s
+          annotations:
+            description: default/gitlab-helm-toolbox-backup is active with no retained completed successful Job, or its latest successful Job started more than 26 hours ago. Successful completion requires native backup, qualified NAS publication and cleanup; start time conservatively predates publication, unlike completion time. New running/failed attempts cannot refresh this bound. Check retained Job history and actual NAS recovery coverage; this is not restore proof. Intentionally absent or suspended preparation does not alert.
+            summary: GitLab native backup has stale or missing qualified recovery coverage
+          labels:
+            severity: critical
+          isPaused: false
+    - orgId: 1
+      name: ci-pod-review
+      folder: Infrastructure Alerts
+      interval: 1m
+      rules:
+        - uid: ci-pod-suspected-orphan-review-api
+          title: CI Pod Requires Review - Suspected Orphan
+          condition: C
+          data:
+            - refId: A
+              relativeTimeRange:
+                from: 600
+                to: 0
+              datasourceUid: prometheus
+              model:
+                datasource:
+                  type: prometheus
+                  uid: prometheus
+                # Keep standalone and Pod/Job-owned CI candidates in every phase.
+                # Exclude durable controller owners via existing metrics, not Pod labels.
+                # Age is a triage signal, never a job timeout or deletion grant.
+                expr: >-
+                  (max by(namespace, pod, uid) (time() - kube_pod_created{job="kubernetes-service-endpoints",namespace="ci"}) > 21600)
+                  * on(namespace, pod, uid) group_left(phase)
+                  (max by(namespace, pod, uid, phase) (kube_pod_status_phase{job="kubernetes-service-endpoints",namespace="ci"}) == 1)
+                  unless on(namespace, pod, uid)
+                  (max by(namespace, pod, uid) (kube_pod_owner{job="kubernetes-service-endpoints",namespace="ci",owner_is_controller="true",owner_kind=~"DaemonSet|ReplicaSet|StatefulSet"}))
+                instant: true
+                intervalMs: 1000
+                maxDataPoints: 43200
+                refId: A
+            - refId: C
+              datasourceUid: "-100"
+              model:
+                conditions:
+                  - evaluator:
+                      params: [0]
+                      type: gt
+                datasource:
+                  type: __expr__
+                  uid: "-100"
+                expression: A
+                intervalMs: 1000
+                maxDataPoints: 43200
+                refId: C
+                type: threshold
+          noDataState: OK
+          execErrState: Alerting
+          for: 10m
+          annotations:
+            description: CI Pod {{ $labels.namespace }}/{{ $labels.pod }} UID {{ $labels.uid }} (phase {{ $labels.phase }}) is older than six hours and requires review as a suspected orphan. Standalone and Pod/Job-owned candidates remain in scope, including legitimate long jobs; current DaemonSet/ReplicaSet/StatefulSet controller-owned Pods are excluded using kube_pod_owner. Missing owner data can cause review noise, never deletion permission. Age/phase does not prove Runner ownership or orphanhood or permit cancellation/deletion. Infrastructure recovery owns requester-driven explicit verification using docs/runner-orphan-recovery.md. Preserve logs/artifacts; verify job, manager and physical writer retirement. Pending/Running/Unknown, unreachable nodes or uncertainty mean retain and escalate. Notify-only; no automatic remediation.
+            summary: CI Pod {{ $labels.namespace }}/{{ $labels.pod }} requires review - suspected orphan, not deletion permission
+          labels:
+            severity: warning
+          isPaused: false
+    - orgId: 1
+      name: ci-maintenance-recovery
+      folder: Infrastructure Alerts
+      interval: 1m
+      rules:
+        - uid: hestia-ci-maintenance-recovery-api
+          title: Hestia CI Maintenance Recovery Unhealthy
+          condition: C
+          data:
+            - refId: A
+              relativeTimeRange:
+                from: 600
+                to: 0
+              datasourceUid: prometheus
+              model:
+                datasource:
+                  type: prometheus
+                  uid: prometheus
+                expr: >-
+                  ((sum(max by(namespace, job_name) (kube_job_status_failed{job="kubernetes-service-endpoints",namespace=~"ci|ci-maintenance|ci-maintenance-worker"})
+                    * on(namespace, job_name) group_left(owner_name)
+                    max by(namespace, job_name, owner_name) (kube_job_owner{job="kubernetes-service-endpoints",namespace=~"ci|ci-maintenance|ci-maintenance-worker",owner_kind="CronJob",owner_is_controller="true",owner_name=~"hestia-ci-maintenance-(admission|recovery)|hestia-ci-cache-retention"})) or vector(0)) > bool 0)
+                  +
+                  (((time() - max(kube_cronjob_status_last_successful_time{job="kubernetes-service-endpoints",namespace="ci-maintenance",cronjob="hestia-ci-maintenance-recovery"})) or vector(1000000)) > bool 180)
+                instant: true
+                intervalMs: 1000
+                maxDataPoints: 43200
+                refId: A
+            - refId: C
+              datasourceUid: "-100"
+              model:
+                conditions:
+                  - evaluator:
+                      params: [0]
+                      type: gt
+                datasource:
+                  type: __expr__
+                  uid: "-100"
+                expression: A
+                intervalMs: 1000
+                maxDataPoints: 43200
+                refId: C
+                type: threshold
+          noDataState: Alerting
+          execErrState: Alerting
+          for: 1m
+          annotations:
+            description: CI maintenance has a retained failed Job or independent recovery has no successful run within 180 seconds. Inspect ci-maintenance/hestia-ci-maintenance-state and exact owner Pod generations. ALERT or uncertain HTTP writes require operator reconciliation; never clear state, cancel accepted jobs, restart the manager or unpause while an effect-capable holder may still run. Failed cleanup and successful restoration are separate outcomes. Warning uses the existing notify-only route, not automated remediation.
+            summary: Runner2 maintenance needs operator attention
           labels:
             severity: warning
           isPaused: false

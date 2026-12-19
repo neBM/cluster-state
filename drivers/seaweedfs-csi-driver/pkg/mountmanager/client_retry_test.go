@@ -58,7 +58,7 @@ func TestShouldRetryDial(t *testing.T) {
 // the server and remove the socket.
 func newUnixHTTPServer(t *testing.T, handler http.Handler) (sockPath string, closeFn func()) {
 	t.Helper()
-	dir := t.TempDir()
+	dir := socketTempDir(t)
 	sockPath = filepath.Join(dir, "mount.sock")
 	ln, err := net.Listen("unix", sockPath)
 	if err != nil {
@@ -104,7 +104,7 @@ func TestDoPost_HappyPath(t *testing.T) {
 
 func TestDoPost_RecoversAfterDelay(t *testing.T) {
 	resetCounters(t)
-	dir := t.TempDir()
+	dir := socketTempDir(t)
 	sockPath := filepath.Join(dir, "mount.sock")
 
 	// Start a goroutine that creates the listener after 30ms.
@@ -156,7 +156,7 @@ func TestDoPost_RecoversAfterDelay(t *testing.T) {
 
 func TestDoPost_BudgetExhausted(t *testing.T) {
 	resetCounters(t)
-	dir := t.TempDir()
+	dir := socketTempDir(t)
 	sockPath := filepath.Join(dir, "missing.sock")
 
 	c := newClientForTest(t, sockPath)
@@ -200,7 +200,7 @@ func TestDoPost_NonRetryable500(t *testing.T) {
 
 func TestDoPost_ContextCancelled(t *testing.T) {
 	resetCounters(t)
-	dir := t.TempDir()
+	dir := socketTempDir(t)
 	sockPath := filepath.Join(dir, "missing.sock")
 
 	c := newClientForTest(t, sockPath)
@@ -272,8 +272,10 @@ func TestNewEventRecorder_NoEnv(t *testing.T) {
 func TestNewEventRecorder_NoCluster(t *testing.T) {
 	t.Setenv("POD_NAME", "csi-node-test")
 	t.Setenv("POD_NAMESPACE", "default")
-	// rest.InClusterConfig() will fail outside a pod — recorder should
-	// return nil, not panic.
+	// Force the out-of-cluster path even when this test runs inside a pod.
+	// InClusterConfig checks these before reading the service-account token.
+	t.Setenv("KUBERNETES_SERVICE_HOST", "")
+	t.Setenv("KUBERNETES_SERVICE_PORT", "")
 	rec := NewEventRecorder()
 	if rec != nil {
 		t.Errorf("NewEventRecorder() = %v, want nil outside in-cluster", rec)

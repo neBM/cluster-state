@@ -13,11 +13,11 @@ from typing import NoReturn
 ROOT = Path(__file__).resolve().parent.parent
 IMAGE = ROOT / "apps/hermes-workspace/image"
 CI = ROOT / ".gitlab-ci.yml"
-VALIDATION_ENTRYPOINT = ROOT / "scripts/validate_kustomize.sh"
+VALIDATION_ENTRYPOINT = ROOT / "scripts/validate_contracts.sh"
 VERIFY_HELPER = ROOT / "scripts/verify_hermes_workspace_image.sh"
 BUILDAH_IMAGE = (
     "quay.io/buildah/stable@sha256:"
-    "2d2992785d226ffb6ef07f10bb3894d4b9997b86065a662245ca0a7a6028e79d"
+    "e4b804a8393d74c7547f7c222f39c6a69cff3407800d137934e801240ce07dbe"
 )
 BUILDAH_LOGIN = (
     "printf '%s' \"$CI_REGISTRY_PASSWORD\" | buildah login "
@@ -32,9 +32,12 @@ EXPECTED_IMAGE_FILES = {
     "healthcheck.py",
     "sshd_config",
 }
+# Independent policy pin, not derived from the Dockerfile. Refresh only after
+# registry qualification of the Ubuntu 26.04 index and both native descriptors;
+# update the documented index/children in image/README.md in the same change.
 BASE = (
-    "ubuntu:24.04@sha256:"
-    "33ceb71981b602c1a7443a53469e4dba065f7503eab3078a2d7a57a2ab987517"
+    "ubuntu:26.04@sha256:"
+    "a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd"
 )
 PINNED_ARGUMENTS = {
     "UV_VERSION": "0.12.10",
@@ -527,14 +530,18 @@ def job_tags(block: str) -> list[str]:
 
 
 def require_direct_rules(block: str, condition: str, label: str) -> None:
-    changes = "".join(f"        - {path}\n" for path in WORKSPACE_CHANGES)
-    expected = f"  rules:\n    - if: '{condition}'\n      changes:\n{changes}"
+    # Preserve publication/MR eligibility and minimum trigger closure, without
+    # making harmless additional dependency paths an implementation contract.
+    expected = f"  rules:\n    - if: '{condition}'\n      changes:\n"
     require(block, expected, f"direct {label} rules")
     if block.count("  rules:\n") != 1:
         fail(f"{label} must have exactly one direct rules list")
     actual = block[block.index("  rules:\n") :].strip()
-    if actual != expected.strip():
-        fail(f"{label} rules must contain only the exact pipeline condition and changes")
+    paths = re.findall(r"^        - ([^\s]+)$", actual, re.MULTILINE)
+    if len(paths) != len(set(paths)) or not set(WORKSPACE_CHANGES) <= set(paths):
+        fail(f"{label} rules must retain duplicate-free required change paths")
+    if actual != (expected + "".join(f"        - {path}\n" for path in paths)).strip():
+        fail(f"{label} rules must retain the exact pipeline condition and a changes list")
     forbid(block, r"^  rules:\s*\*", f"indirect {label} rules")
 
 
@@ -732,17 +739,24 @@ def validate_publisher(job: str) -> None:
     if re.search(r"^  tags:", job, re.MULTILINE):
         fail(f"{label} must be untagged, got {job_tags(job)!r}")
     require_direct_rules(job, MAIN_CONDITION, label)
-    expected_needs = """  needs:
-    - job: package:hermes-workspace:amd64
-      artifacts: true
-    - job: package:hermes-workspace:arm64
-      artifacts: true
-    - job: validate:manifests
-      artifacts: false
-"""
     needs_match = re.search(r"^  needs:\n.*?(?=^  image:)", job, re.MULTILINE | re.DOTALL)
-    if needs_match is None or needs_match.group(0) != expected_needs:
-        fail("workspace index fan-in must need exactly both leaf artifacts and manifest validation")
+    required_needs = {
+        "gate:release": "false",
+        "package:hermes-workspace:amd64": "true",
+        "package:hermes-workspace:arm64": "true",
+        "validate:manifests": "false",
+        "validate:workspace-contracts": "false",
+        "validate:application-safety": "false",
+    }
+    if needs_match is None:
+        fail("workspace index publisher must have explicit mandatory fan-in")
+    needs = re.findall(r"    - job: ([^\n]+)\n      artifacts: (true|false)\n", needs_match.group(0))
+    if len(needs) != len(dict(needs)) or not required_needs.items() <= dict(needs).items():
+        fail("workspace index fan-in must retain leaf artifacts and successful safety/contract gates")
+    if needs_match.group(0) != "  needs:\n" + "".join(
+        f"    - job: {name}\n      artifacts: {artifacts}\n" for name, artifacts in needs
+    ):
+        fail("workspace index fan-in must not make required gates optional")
     expected_artifacts = """  artifacts:
     name: hermes-workspace-image-${CI_COMMIT_SHA}
     paths:
@@ -862,12 +876,13 @@ def validate_ci(ci: str, validation_entrypoint: str) -> None:
         fail("exactly four native leaves and one index publisher must use pinned Buildah")
 
     validation_rules = top_level_block(ci, ".validate_manifest_rules")
-    helper_path = "scripts/verify_hermes_workspace_image.sh"
-    if validation_rules.count(helper_path) != 2:
-        fail("both manifest validation rule lists must trigger on verification-helper changes")
+    require(validation_rules, "- scripts/**/*", "generic validator dependency coverage")
+    contract_job = top_level_block(ci, "validate:workspace-contracts")
+    require(contract_job, "- scripts/**/*", "workspace contract dependency coverage")
+    require(contract_job, "./scripts/validate_contracts.sh workspace", "focused workspace invocation")
+    require(contract_job, '$CI_PIPELINE_SOURCE == "merge_request_event"', "workspace MR coverage")
+    require(contract_job, '$CI_COMMIT_BRANCH == "main"', "workspace main coverage")
     validator_path = "scripts/test_validate_hermes_workspace_image.py"
-    if ci.count(validator_path) != 2:
-        fail("both manifest validation change lists must trigger the workspace validator")
     command = f'python3 "${{repo_root}}/{validator_path}"'
     if validation_entrypoint.count(command) != 1:
         fail("repository validation entrypoint must run the workspace image validator exactly once")
@@ -896,6 +911,21 @@ def require_rejected(check: Callable[[], None], label: str) -> None:
 
 def validate_dockerfile_mutations(text: str) -> None:
     mutations = {
+        "mutable base tag": replaced(
+            text, BASE, "ubuntu:26.04", "mutable base tag"
+        ),
+        "unauthenticated base digest": replaced(
+            text,
+            BASE,
+            "ubuntu:26.04@sha256:" + "0" * 64,
+            "unauthenticated base digest",
+        ),
+        "wrong Ubuntu release": replaced(
+            text, BASE, BASE.replace("26.04", "24.04"), "wrong Ubuntu release"
+        ),
+        "wrong base repository": replaced(
+            text, BASE, BASE.replace("ubuntu:", "untrusted/ubuntu:"), "wrong base repository"
+        ),
         "missing arm64 checksum": replaced(
             text,
             f'ARG UV_ARM64_SHA256={PINNED_ARGUMENTS["UV_ARM64_SHA256"]}\n',
