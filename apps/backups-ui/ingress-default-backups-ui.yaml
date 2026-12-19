@@ -1,0 +1,25 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: backups-ui
+  namespace: default
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: 'true'
+    traefik.ingress.kubernetes.io/router.middlewares: default-backups-ui@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+  - host: backups.brmartin.co.uk
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: backups-ui
+            port:
+              number: 9898
+  tls:
+  - hosts: [backups.brmartin.co.uk]
+    secretName: wildcard-brmartin-tls

@@ -816,6 +816,20 @@ validate:iris:
     - if: $CI_COMMIT_BRANCH == "main"
       changes: *iris_changes
 
+validate:backups-ui:
+  extends: .contract_job
+  script:
+    - ./scripts/validate_contracts.sh backups-ui
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes: &backups_ui_changes
+        - apps/backups-ui/**/*
+        - apps/kustomization.yaml
+        - scripts/**/*
+        - .gitlab-ci.yml
+    - if: $CI_COMMIT_BRANCH == "main"
+      changes: *backups_ui_changes
+
 validate:firewall:
   extends: .contract_job
   script:

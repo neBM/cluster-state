@@ -4,7 +4,7 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${repo_root}"
 if [[ $# != 1 ]]; then
-  echo "Usage: $0 {safety|gitlab|runner|migrations|ibgateway|workspace|mail|matrix|temporal|factorio|restic|iris|firewall}" >&2
+  echo "Usage: $0 {safety|gitlab|runner|migrations|ibgateway|workspace|mail|matrix|temporal|factorio|restic|iris|firewall|backups-ui}" >&2
   exit 2
 fi
 case "$1" in
@@ -61,6 +61,9 @@ case "$1" in
     ;;
   firewall)
     "${repo_root}/scripts/test_hestia_firewalld_setup.sh"
+    ;;
+  backups-ui)
+    uv --no-config run --locked --script "${repo_root}/scripts/test_backups_ui_manifest.py"
     ;;
   *) echo "Unknown contract suite: $1" >&2; exit 2 ;;
 esac

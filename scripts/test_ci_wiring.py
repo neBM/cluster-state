@@ -32,6 +32,7 @@ SUITES = {
     "restic": ("validate:restic", "infrastructure/storage/restic-backup/files/maintenance.sh"),
     "iris": ("validate:iris", "apps/iris/deployment-default-iris.yaml"),
     "firewall": ("validate:firewall", "scripts/hestia-firewalld-setup.sh"),
+    "backups-ui": ("validate:backups-ui", "apps/backups-ui/deployment-default-backups-ui.yaml"),
 }
 # Transitive GitLab tests stay owned by the native chart launcher.
 TRANSITIVE = ("test_validate_gitlab_helm.py", "test_gitlab_upgrade_admission.py", "test_gitlab_nas_export.py")

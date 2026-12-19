@@ -1,0 +1,32 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: backups-ui
+  namespace: default
+spec:
+  endpointSelector:
+    matchLabels:
+      app: backups-ui
+  enableDefaultDeny:
+    ingress: true
+    egress: true
+  ingress:
+  - fromEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: traefik
+        k8s:app.kubernetes.io/name: traefik
+        k8s:app.kubernetes.io/instance: traefik-traefik
+    toPorts:
+    - ports:
+      - port: '9898'
+        protocol: TCP
+  # Kubelet TCP probes are node-local; remote-node and arbitrary Pod identities
+  # are not granted access. Node administrators remain a trusted boundary.
+  - fromEntities: [host]
+    toPorts:
+    - ports:
+      - port: '9898'
+        protocol: TCP
+  # NFS/CSI mounts are performed by the node; the app cannot open another
+  # writable NFS connection, resolve arbitrary DNS, or download executables.
+  egress: []

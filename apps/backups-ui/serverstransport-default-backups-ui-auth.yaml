@@ -1,0 +1,8 @@
+apiVersion: traefik.io/v1alpha1
+kind: ServersTransport
+metadata:
+  name: backups-ui-auth
+  namespace: default
+spec:
+  serverName: backups.brmartin.co.uk
+  insecureSkipVerify: false

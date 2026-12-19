@@ -1,0 +1,40 @@
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: backups-ui
+  namespace: default
+spec:
+  chain:
+    middlewares:
+    - name: backups-ui-login
+    - name: backups-ui-role
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: backups-ui-role
+  namespace: default
+spec:
+  forwardAuth:
+    address: https://backups.brmartin.co.uk/oauth2/auth?allowed_groups=role%3Aoauth2-proxy%3Abackups-viewer
+    trustForwardHeader: false
+    authRequestHeaders: [Cookie]
+    tls:
+      insecureSkipVerify: false
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: backups-ui-login
+  namespace: default
+spec:
+  errors:
+    # A valid session without the application role keeps its 403 response.
+    status: ['401']
+    query: /oauth2/sign_in?rd={url}
+    service:
+      name: backups-ui-auth
+      port: 443
+      scheme: https
+      serversTransport: backups-ui-auth
+      passHostHeader: true
