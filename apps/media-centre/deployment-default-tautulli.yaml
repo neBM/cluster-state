@@ -8,7 +8,7 @@ metadata:
   namespace: default
 spec:
   progressDeadlineSeconds: 600
-  replicas: 1
+  replicas: 0 # Keep stopped until Tautulli data authority is resolved.
   revisionHistoryLimit: 10
   selector:
     matchLabels:
