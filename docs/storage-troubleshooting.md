@@ -197,6 +197,37 @@ remote request quiescence, exact owner retirement and actual Runner2 baseline,
 then explicitly reconcile the same state. Never delete the ConfigMap to silence
 the warning. Ordinary acknowledged pause plus coordinator failure restores through
 the independent Job; failed cleanup remains `cleanup-failed` even after restoration.
+
+#### Operator reconciliation of a latched ALERT
+
+`phase: ALERT` is terminal for both controls: `recover` refuses (`MAINTENANCE
+REFUSED: latched ALERT; operator reconciliation required`) and `coordinate`
+refuses (`operation not closed`), so Runner2 stays paused and every amd64 CI job
+queues instance-wide. The latch clears only through operator action. The
+recurring cause is `recovery-api-or-credential-unavailable`: the per-minute
+`recover` could not reach GitLab (HTTP timeout is 5 s) while an operation was
+open; after the blip passes the latch remains even though the API is healthy.
+Sequence that clears it:
+
+1. Establish remote request quiescence: the operation's coordinator pod is
+   terminal (Succeeded/Failed) and its worker pod is absent or terminal, and
+   the GitLab token in `ci-maintenance/hestia-ci-maintenance-gitlab` answers
+   `GET /runners/2`.
+2. Restore the actual Runner2 baseline. The schema always records
+   `baseline: false` (unpaused): `PUT /runners/2 {"paused": false}` with that
+   token and confirm the `paused: false` readback.
+3. Collapse the state to the clean idle baseline — the shape
+   `reap_stale_holder` writes. Keep `schema`, `uid` (must still equal the
+   ConfigMap UID), `policy` and `runner`; set `phase: IDLE`, `operation: null`,
+   `gc_holder: null`, `heartbeat: now`. Patch only `data["state.json"]` of
+   `ci-maintenance/hestia-ci-maintenance-state`; never delete or recreate the
+   ConfigMap (its UID and the policy hash identify the state; `validate()`
+   rejects replacements).
+4. Verify recovery resumes: the next minutely
+   `hestia-ci-maintenance-recovery` Job completes (not Failed), `heartbeat`
+   advances, and a queued amd64 job starts. The next hourly `:47` admission
+   then runs a normal pause/drain/restore cycle.
+
 Native metric selectors, warning delivery and scheduled failure behavior must be
 qualified by the release owner before enabling effects; fixtures are not that proof.
 
