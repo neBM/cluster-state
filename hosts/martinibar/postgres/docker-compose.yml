@@ -20,8 +20,10 @@ services:
       - "5433:5432"
     environment:
       # Set in .env beside this file on the NAS (git-ignored, chmod 600).
-      # Only consumed at initdb for the superuser password.
-      POSTGRES_PASSWORD: ${POST...?set POSTGRES_PASSWORD in .env}
+      # Only consumed at initdb for the superuser password. docker-compose
+      # 1.28.5 cannot parse ${VAR:?err}; an absent .env leaves this empty and
+      # initdb refuses to start, which is the safe failure.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     volumes:
       # Timestamped data dir per host convention (previous: postgres17-20260524T142527Z).
       - /volume1/docker/postgres18-20261220T175446Z:/var/lib/postgresql/data
