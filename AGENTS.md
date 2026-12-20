@@ -13,6 +13,7 @@ Infrastructure-as-Code repository for a Kubernetes (K3s) cluster. All services h
 - **Traefik** - Ingress controller (K8s IngressRoutes)
 - **External Secrets Operator** - Historical only; there is no active controller/CRD in the current cluster
 - **SeaweedFS** - RWX PVCs, filer, volume servers, and S3-compatible object storage
+- **External shared PostgreSQL** - MartiniBar (`192.168.1.10:5433`), docker-compose managed (`hosts/martinibar/postgres/`), not reconciled by Flux; holds application databases and SeaweedFS filer metadata
 - **local-path / local-path-retain** - Node-local RWO storage for database-heavy services and telemetry
 - **Synology NFS static PVs** - Read-only media shares for Iris and Plex
 
@@ -24,6 +25,7 @@ See the `docs/` directory for detailed documentation:
 - [docs/seaweedfs-migration.md](docs/seaweedfs-migration.md) - Completed Gluster/Ganesha/MinIO to SeaweedFS migration record
 - [docs/seaweedfs-bucket-audit.md](docs/seaweedfs-bucket-audit.md) - SeaweedFS filer `/buckets` audit workflow, current bucket baseline, and cleanup-candidate rules
 - [docs/litestream-recovery.md](docs/litestream-recovery.md) - Litestream backup corruption recovery runbook
+- [hosts/martinibar/postgres/README.md](hosts/martinibar/postgres/README.md) - Shared PostgreSQL on MartiniBar: compose layout, PG18 cutover runbook, rollback, accepted risks
 
 ## Project Structure
 
@@ -34,6 +36,7 @@ clusters/
 apps/                         # Application workloads
 infrastructure/               # Storage, platform, shared services, observability
 drivers/                      # Custom driver source trees and CI build inputs
+hosts/                        # Host-level services outside Kubernetes (MartiniBar docker-compose)
 scripts/                      # Validation and operational helpers
 ```
 
