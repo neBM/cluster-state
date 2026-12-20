@@ -54,6 +54,9 @@ spec:
         livenessProbe:
           failureThreshold: 3
           httpGet:
+            httpHeaders:
+            - name: Host
+              value: jayne-staging.brmartin.co.uk
             path: /user/login
             port: 80
             scheme: HTTP
@@ -69,6 +72,9 @@ spec:
         readinessProbe:
           failureThreshold: 3
           httpGet:
+            httpHeaders:
+            - name: Host
+              value: jayne-staging.brmartin.co.uk
             path: /user/login
             port: 80
             scheme: HTTP
