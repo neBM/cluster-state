@@ -559,6 +559,9 @@ publish:hermes-workspace:index:
       - clusters/**/*
       - infrastructure/**/*
       - drivers/**/*
+      - hosts/**/*
+      - docs/**/*
+      - AGENTS.md
       - renovate.json
       - scripts/**/*
       - .gitlab-ci.yml
