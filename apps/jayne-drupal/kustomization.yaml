@@ -1,0 +1,13 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+- deployment-default-jayne-drupal.yaml
+- service-default-jayne-drupal.yaml
+- ingress-default-jayne-drupal.yaml
+- persistentvolumeclaim-default-jayne-drupal-files.yaml
+- cronjob-default-jayne-drupal-cron.yaml
+
+images:
+- name: "registry.brmartin.co.uk/jayne-martin-counselling/website"
+  newTag: "drupal-344c6c31"
+  digest: "sha256:9dce442e7e0bdc454a7e33a0beccced47a438b2c61b4096506266d47e64bb83f"
