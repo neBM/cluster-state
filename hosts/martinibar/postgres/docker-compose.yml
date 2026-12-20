@@ -1,0 +1,41 @@
+# Shared PostgreSQL on MartiniBar (Synology DS1512+, 192.168.1.10:5433).
+# NOT reconciled by Flux — deployed on the NAS with docker-compose (v1.28.5).
+# See README.md in this directory for the layout, PG18 cutover runbook and rollback.
+# Renovate's docker-compose manager keeps the digest below current.
+version: "3.8"
+
+services:
+  postgres:
+    # pgvector/pgvector:pg18 = official postgres:18 + pgvector 1.0.0.
+    # Digest-pinned; Drupal 12 requires PostgreSQL >= 18.
+    image: pgvector/pgvector:pg18@sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d
+    container_name: postgres
+    restart: always
+    # Default docker bridge (docker0, gateway 172.17.0.1). The temporal
+    # hostssl rule in pg_hba.conf matches source 172.17.0.1/32; a compose
+    # project network would get a different gateway (172.18.x) and break
+    # temporal's clientcert TLS auth. Change this only together with pg_hba.
+    network_mode: bridge
+    ports:
+      - "5433:5432"
+    environment:
+      # Set in .env beside this file on the NAS (git-ignored, chmod 600).
+      # Only consumed at initdb for the superuser password.
+      POSTGRES_PASSWORD: ${POST...?set POSTGRES_PASSWORD in .env}
+    volumes:
+      # Timestamped data dir per host convention (previous: postgres17-20260524T142527Z).
+      - /volume1/docker/postgres18-20261220T175446Z:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -h 127.0.0.1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    # SIGTERM triggers a smart shutdown (waits for clients); do not let
+    # docker SIGKILL at the default 10s.
+    stop_grace_period: 60s

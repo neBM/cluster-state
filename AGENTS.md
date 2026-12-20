@@ -24,6 +24,7 @@ See the `docs/` directory for detailed documentation:
 - [docs/seaweedfs-migration.md](docs/seaweedfs-migration.md) - Completed Gluster/Ganesha/MinIO to SeaweedFS migration record
 - [docs/seaweedfs-bucket-audit.md](docs/seaweedfs-bucket-audit.md) - SeaweedFS filer `/buckets` audit workflow, current bucket baseline, and cleanup-candidate rules
 - [docs/litestream-recovery.md](docs/litestream-recovery.md) - Litestream backup corruption recovery runbook
+- [hosts/martinibar/postgres/README.md](hosts/martinibar/postgres/README.md) - Shared PostgreSQL on MartiniBar: compose layout, PG18 cutover runbook, rollback, accepted risks
 
 ## Project Structure
 
@@ -34,6 +35,7 @@ clusters/
 apps/                         # Application workloads
 infrastructure/               # Storage, platform, shared services, observability
 drivers/                      # Custom driver source trees and CI build inputs
+hosts/                        # Host-level services outside Kubernetes (MartiniBar docker-compose)
 scripts/                      # Validation and operational helpers
 ```
 

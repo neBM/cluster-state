@@ -20,6 +20,10 @@ This directory contains documentation for the K8s (K3s) cluster infrastructure.
 - **[seerr-cutover.md](seerr-cutover.md)** - Historical Seerr cutover record for the legacy Overseerr hostname redirect.
 - **[seerr-postgres-migration.md](seerr-postgres-migration.md)** - Historical Seerr SQLite-to-PostgreSQL migration runbook, including the maintenance-window pgloader flow and the live fixes discovered during cutover.
 
+### Host services
+
+- **[hosts/martinibar/postgres/README.md](../hosts/martinibar/postgres/README.md)** - Shared PostgreSQL on MartiniBar: compose layout, PG18 cutover runbook, rollback, and accepted risks.
+
 ### Storage
 
 - **[storage-troubleshooting.md](storage-troubleshooting.md)** - Current storage troubleshooting for SeaweedFS, local-path volumes, Synology NFS static PVs, and disk pressure.
@@ -47,6 +51,7 @@ This directory contains documentation for the K8s (K3s) cluster infrastructure.
 | SeaweedFS | RWX PVCs, S3 gateway, filer, volume servers | `infrastructure/storage/seaweedfs/` |
 | local-path / local-path-retain | Node-local RWO volumes for databases and telemetry | `infrastructure/storage/storage-classes/` |
 | Synology NFS static PVs | Read-only media shares for Iris and Plex | `apps/iris/`, `apps/media-centre/` |
+| Shared PostgreSQL (MartiniBar) | Application databases + SeaweedFS filer metadata | `hosts/martinibar/postgres/` |
 | Grafana Alloy | Pod, journal, syslog, and auth log collection | `infrastructure/observability-core/alloy/` |
 | Grafana Loki | Log storage and query backend | `infrastructure/observability-core/loki/` |
 
