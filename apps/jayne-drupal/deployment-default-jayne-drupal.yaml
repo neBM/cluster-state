@@ -1,0 +1,123 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: jayne-drupal
+    environment: staging
+  name: jayne-drupal
+  namespace: default
+spec:
+  progressDeadlineSeconds: 600
+  replicas: 1
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      app: jayne-drupal
+  strategy:
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        app: jayne-drupal
+        environment: staging
+    spec:
+      automountServiceAccountToken: true
+      containers:
+      - env:
+        - name: TZ
+          value: Europe/London
+        - name: DRUPAL_DB_HOST
+          value: "192.168.1.10"
+        - name: DRUPAL_DB_PORT
+          value: "5433"
+        - name: DRUPAL_DB_NAME
+          value: jayne_martin
+        - name: DRUPAL_DB_USER
+          value: jayne_martin
+        - name: DRUPAL_DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: db_password
+              name: jayne-drupal-secrets
+        - name: DRUPAL_HASH_SALT
+          valueFrom:
+            secretKeyRef:
+              key: hash_salt
+              name: jayne-drupal-secrets
+        - name: DRUPAL_TRUSTED_HOSTS
+          value: "^jayne-staging\\.brmartin\\.co\\.uk$"
+        image: registry.brmartin.co.uk/jayne-martin-counselling/website
+        imagePullPolicy: Always
+        livenessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: /user/login
+            port: 80
+            scheme: HTTP
+          initialDelaySeconds: 10
+          periodSeconds: 30
+          successThreshold: 1
+          timeoutSeconds: 5
+        name: web
+        ports:
+        - containerPort: 80
+          name: http
+          protocol: TCP
+        readinessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: /user/login
+            port: 80
+            scheme: HTTP
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          successThreshold: 1
+          timeoutSeconds: 5
+        resources:
+          limits:
+            memory: 512Mi
+          requests:
+            cpu: 25m
+            memory: 128Mi
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        volumeMounts:
+        - mountPath: /var/www/html/web/sites/default/files
+          name: files
+      dnsPolicy: ClusterFirst
+      enableServiceLinks: true
+      imagePullSecrets:
+      - name: gitlab-registry
+      initContainers:
+      - command:
+        - sh
+        - -c
+        - mkdir -p /var/www/html/web/sites/default/files && chown -R 33:33 /var/www/html/web/sites/default/files
+        image: registry.brmartin.co.uk/jayne-martin-counselling/website
+        imagePullPolicy: IfNotPresent
+        name: files-permissions
+        resources:
+          limits:
+            memory: 64Mi
+          requests:
+            cpu: 10m
+            memory: 32Mi
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        volumeMounts:
+        - mountPath: /var/www/html/web/sites/default/files
+          name: files
+      restartPolicy: Always
+      schedulerName: default-scheduler
+      securityContext:
+        fsGroup: 33
+        fsGroupChangePolicy: OnRootMismatch
+      shareProcessNamespace: false
+      terminationGracePeriodSeconds: 30
+      volumes:
+      - name: files
+        persistentVolumeClaim:
+          claimName: jayne-drupal-files
