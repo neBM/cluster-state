@@ -26,7 +26,9 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     volumes:
       # Timestamped data dir per host convention (previous: postgres17-20260524T142527Z).
-      - /volume1/docker/postgres18-20261220T175446Z:/var/lib/postgresql/data
+      # PG18 image layout: mount /var/lib/postgresql, data lands in 18/docker.
+      # (PG17 and earlier mounted /var/lib/postgresql/data directly.)
+      - /volume1/docker/postgres18-20261220T175446Z:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -h 127.0.0.1"]
       interval: 30s

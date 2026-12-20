@@ -17,7 +17,11 @@ Flux. This directory is the source of truth for how it is deployed.
   `btree_gist`, `btree_gin`, `uuid-ossp`, `pg_stat_statements`.
 - Data directory: `/volume1/docker/postgres18-20261220T175446Z`
   (convention: `postgres<major>-<UTC-timestamp>`; previous major kept as
-  `/volume1/docker/postgres17-20260524T142527Z` for rollback).
+  `/volume1/docker/postgres17-20260524T142527Z` for rollback). The PG18
+  official image refuses a mount at `/var/lib/postgresql/data` and stores data
+  at `/var/lib/postgresql/18/docker`, so compose mounts the directory at
+  `/var/lib/postgresql` and the cluster's PGDATA is
+  `/volume1/docker/postgres18-20261220T175446Z/18/docker`.
 - Compose files on the NAS live in `/volume1/docker/postgres/`
   (`docker-compose.yml` copied from this directory + git-ignored `.env`).
 - Consumers: gitlab, matrix (synapse/mas/bridges/syncv3), keycloak, lldap,
@@ -97,18 +101,22 @@ sudo docker exec postgres pg_dumpall -U postgres | gzip > /volume1/docker/postgr
 ```bash
 sudo docker stop postgres
 sudo docker rename postgres postgres-pg17    # keep intact for rollback
-cd /volume1/docker/postgres && sudo docker-compose up -d   # initdb into $NEW
+# docker-compose 1.28.5 will not create a missing bind source; PG18 initdb
+# writes into $NEW/18/docker (the compose mount is /var/lib/postgresql).
+sudo mkdir -p "$NEW"
+cd /volume1/docker/postgres && sudo docker-compose up -d   # initdb into $NEW/18/docker
 ```
 
 Wait for `healthy`, then carry over the hand-edited configuration and TLS
 material from the old PGDATA (`-p` preserves uid 999 = postgres):
 
 ```bash
+PGDATA_NEW="$NEW/18/docker"
 cd /volume1/docker/postgres && sudo docker-compose stop
 sudo cp -p "$OLD"/pg_hba.conf "$OLD"/postgresql.auto.conf "$OLD"/temporal-tls.conf \
   "$OLD"/temporal-postgres-ca.crt "$OLD"/temporal-postgres-server.crt \
-  "$OLD"/temporal-postgres-server.key "$NEW"/
-sudo tee -a "$NEW"/postgresql.conf >/dev/null <<'EOF'
+  "$OLD"/temporal-postgres-server.key "$PGDATA_NEW"/
+sudo tee -a "$PGDATA_NEW"/postgresql.conf >/dev/null <<'EOF'
 
 shared_preload_libraries = 'pg_stat_statements'
 include_if_exists = 'temporal-tls.conf'
