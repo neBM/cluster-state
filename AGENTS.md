@@ -13,6 +13,7 @@ Infrastructure-as-Code repository for a Kubernetes (K3s) cluster. All services h
 - **Traefik** - Ingress controller (K8s IngressRoutes)
 - **External Secrets Operator** - Historical only; there is no active controller/CRD in the current cluster
 - **SeaweedFS** - RWX PVCs, filer, volume servers, and S3-compatible object storage
+- **External shared PostgreSQL** - MartiniBar (`192.168.1.10:5433`), docker-compose managed (`hosts/martinibar/postgres/`), not reconciled by Flux; holds application databases and SeaweedFS filer metadata
 - **local-path / local-path-retain** - Node-local RWO storage for database-heavy services and telemetry
 - **Synology NFS static PVs** - Read-only media shares for Iris and Plex
 
