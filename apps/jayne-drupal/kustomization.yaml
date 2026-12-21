@@ -9,5 +9,5 @@ resources:
 
 images:
 - name: "registry.brmartin.co.uk/jayne-martin-counselling/website"
-  newTag: "drupal-344c6c31"
-  digest: "sha256:9dce442e7e0bdc454a7e33a0beccced47a438b2c61b4096506266d47e64bb83f"
+  newTag: "drupal-5b44b54f"
+  digest: "sha256:3a49de38ddab7beb2747f0f7ab7b37ca35f80e7e316314bd3bf07705c5680b02"
