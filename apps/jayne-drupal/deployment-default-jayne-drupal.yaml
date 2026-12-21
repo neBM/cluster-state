@@ -49,6 +49,8 @@ spec:
               name: jayne-drupal-secrets
         - name: DRUPAL_TRUSTED_HOSTS
           value: "^jayne-staging\\.brmartin\\.co\\.uk$"
+        - name: DRUPAL_TRUSTED_PROXIES
+          value: "10.42.0.0/16"
         image: registry.brmartin.co.uk/jayne-martin-counselling/website
         imagePullPolicy: Always
         livenessProbe:
