@@ -1,11 +1,19 @@
 # Install the exact reviewed file separately in the watched Traefik directory
-# (/mnt/docker/traefik/traefik/hindsight.yml) on the gateway host. It adds only
-# the public router; the shared to-k8s-traefik service is defined in
+# (/mnt/docker/traefik/traefik/hindsight.yml) on the gateway host. It defines
+# the public routers; the shared to-k8s-traefik service is defined in
 # dynamic_conf.yml and terminates internal TLS to the cluster NodePort.
+# The UI router is gated inside the cluster by the hindsight-auth forwardAuth
+# chain; the API router is Bearer-token auth only (no SSO), so generic
+# workstations can reach https://hindsight-api.brmartin.co.uk over LAN or WAN.
 http:
   routers:
     k8s-hindsight:
       rule: Host(`hindsight.brmartin.co.uk`)
+      service: to-k8s-traefik
+      entryPoints:
+      - websecure
+    k8s-hindsight-api:
+      rule: Host(`hindsight-api.brmartin.co.uk`)
       service: to-k8s-traefik
       entryPoints:
       - websecure
