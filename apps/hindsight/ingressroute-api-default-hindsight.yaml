@@ -1,0 +1,20 @@
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  labels:
+    app.kubernetes.io/component: api
+    app.kubernetes.io/instance: hindsight
+    app.kubernetes.io/name: hindsight
+  name: hindsight-api
+  namespace: default
+spec:
+  entryPoints:
+  - websecure
+  routes:
+  - kind: Rule
+    match: Host(`hindsight-api.brmartin.co.uk`)
+    services:
+    - name: hindsight-api
+      port: 8888
+  tls:
+    secretName: wildcard-brmartin-tls

@@ -9,8 +9,26 @@ PostgreSQL. First slice: UI exploration only; no agent is wired yet.
 - Namespace: `default`. Flux: `HelmRelease/hindsight` (chart
   `oci://images.hindsight.ai/charts/hindsight` `1.4.1`), `HelmRepository/hindsight`,
   `IngressRoute/hindsight`.
-- Data API (`hindsight-api:8888`, `/v1/*`) is ClusterIP-only, never exposed by
-  an IngressRoute; it requires the tenant Bearer key.
+- Data API (`hindsight-api:8888`, `/v1/*`) is not exposed publicly. Its only
+  route is the internal `IngressRoute/hindsight-api` on the in-cluster Traefik
+  (NodePort 30443 on the nodes); it is never added to the outer Traefik
+  gateway. It requires the tenant Bearer key.
+
+## Internal API access (agents on cluster nodes)
+
+- Hostname: `hindsight-api.brmartin.co.uk`. It resolves internally through
+  Pi-hole on Hestia (`192.168.1.5 hindsight-api.brmartin.co.uk`, a
+  host-level local DNS record, not GitOps-managed) and has no outer Traefik
+  router.
+- URL for agents running on a cluster node: `https://hindsight-api.brmartin.co.uk:30443`
+  (k3s Traefik NodePort; do not use host port 443 — that is the outer gateway).
+  Requires `Authorization: Bearer` with `HINDSIGHT_API_TENANT_API_KEY`.
+- Hermes on Hestia uses `~/.hermes/hindsight/config.json`: `mode: local_external`,
+  `api_url: https://hindsight-api.brmartin.co.uk:30443`,
+  `bank_id: Personal Assistant Memory Bank`; key as `HINDSIGHT_API_KEY` in
+  `~/.hermes/.env`; `memory.provider: hindsight` in `~/.hermes/config.yaml`.
+- Hosts that are not cluster nodes (e.g. Ivy) cannot use a node-only path;
+  opencode wiring needs its own internal route when that bank is configured.
 
 ## Login and secrets
 

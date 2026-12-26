@@ -4,4 +4,5 @@ resources:
 - helmrepository.yaml
 - helmrelease.yaml
 - ingressroute-default-hindsight.yaml
+- ingressroute-api-default-hindsight.yaml
 namespace: default
