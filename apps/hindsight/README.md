@@ -3,8 +3,7 @@
 Self-hosted [Hindsight](https://hindsight.ai) memory service: the data API, the
 Control Plane web UI, and a `hindsight` database on the shared MartiniBar
 PostgreSQL. Hermes on Hestia is wired to `Personal Assistant Memory Bank`; the
-`Coding Agents Memory Bank` is ready for opencode on Ivy (installed by hand —
-see `CODING-AGENTS.md`).
+`Coding Agents Memory Bank` is ready for opencode on Ivy (installed by hand on Ivy).
 
 - Public UI: <https://hindsight.brmartin.co.uk> — protected by Keycloak SSO
   through the shared oauth2-proxy (same forwardAuth pattern as `backups-ui`).
