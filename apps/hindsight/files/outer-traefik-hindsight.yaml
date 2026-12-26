@@ -1,0 +1,11 @@
+# Install the exact reviewed file separately in the watched Traefik directory
+# (/mnt/docker/traefik/traefik/hindsight.yml) on the gateway host. It adds only
+# the public router; the shared to-k8s-traefik service is defined in
+# dynamic_conf.yml and terminates internal TLS to the cluster NodePort.
+http:
+  routers:
+    k8s-hindsight:
+      rule: Host(`hindsight.brmartin.co.uk`)
+      service: to-k8s-traefik
+      entryPoints:
+      - websecure

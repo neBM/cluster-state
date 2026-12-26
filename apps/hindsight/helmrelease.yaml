@@ -1,0 +1,90 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: hindsight
+  namespace: default
+spec:
+  interval: 30m
+  releaseName: hindsight
+  targetNamespace: default
+  timeout: 15m
+  chart:
+    spec:
+      chart: hindsight
+      version: 1.4.1
+      sourceRef:
+        kind: HelmRepository
+        name: hindsight
+        namespace: default
+      interval: 1h
+  install:
+    disableWait: false
+    disableWaitForJobs: false
+    disableHooks: false
+    remediation:
+      retries: 0
+      remediateLastFailure: false
+  upgrade:
+    disableWait: false
+    disableWaitForJobs: false
+    disableHooks: false
+    cleanupOnFail: false
+    remediation:
+      retries: 0
+      remediateLastFailure: false
+      strategy: rollback
+  values:
+    # The chart injects every key of this Secret into BOTH the API and the
+    # control plane via envFrom.
+    existingSecret: hindsight-secrets
+    # Keep both pods off Hestia (amd64 control-plane/etcd+GitLab host).
+    nodeSelector:
+      kubernetes.io/arch: arm64
+    postgresql:
+      enabled: false
+      external:
+        host: 192.168.1.10
+        port: 5433
+        database: hindsight
+        username: hindsight
+        existingSecret: hindsight-secrets
+        existingSecretPasswordKey: postgres-password
+    api:
+      enabled: true
+      # Slim image: no local torch models, lower steady-state RSS.
+      image:
+        repository: images.hindsight.ai/hindsight-api
+        tag: "1.4.1-slim"
+      env:
+        # Model roles all on the dedicated labelled OpenRouter key
+        # (HINDSIGHT_API_LLM_API_KEY); embeddings/reranker keys fall back to it.
+        HINDSIGHT_API_LLM_PROVIDER: openrouter
+        HINDSIGHT_API_LLM_MODEL: qwen/qwen4-35b-a3b
+        HINDSIGHT_API_EMBEDDINGS_PROVIDER: openrouter
+        HINDSIGHT_API_EMBEDDINGS_OPENROUTER_MODEL: perplexity/pplx-embed-v1-0.6b
+        HINDSIGHT_API_RERANKER_PROVIDER: openrouter
+        HINDSIGHT_API_RERANKER_OPENROUTER_MODEL: mongodb/rerank-3-lite
+        # Reuse the memory embedder for knowledge banks; never load the ~3.7 GiB
+        # EmbeddingGemma 2 model (text-only KB).
+        HINDSIGHT_API_KB_EMBEDDINGS_PROVIDER: text
+        HINDSIGHT_API_DB_POOL_MAX_SIZE: "20"
+        HINDSIGHT_API_DB_POOL_MIN_SIZE: "2"
+        HINDSIGHT_API_TENANT_EXTENSION: hindsight_api.extensions.builtin.tenant:ApiKeyTenantExtension
+      resources:
+        requests:
+          cpu: 250m
+          memory: 512Mi
+        limits:
+          cpu: "2"
+          memory: 1Gi
+    worker:
+      enabled: false
+    controlPlane:
+      enabled: true
+      resources:
+        requests:
+          cpu: 100m
+          memory: 256Mi
+        limits:
+          cpu: 500m
+          memory: 512Mi

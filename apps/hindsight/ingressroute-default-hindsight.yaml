@@ -1,0 +1,20 @@
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  labels:
+    app.kubernetes.io/component: control-plane
+    app.kubernetes.io/instance: hindsight
+    app.kubernetes.io/name: hindsight
+  name: hindsight
+  namespace: default
+spec:
+  entryPoints:
+  - websecure
+  routes:
+  - kind: Rule
+    match: Host(`hindsight.brmartin.co.uk`)
+    services:
+    - name: hindsight-control-plane
+      port: 3000
+  tls:
+    secretName: wildcard-brmartin-tls

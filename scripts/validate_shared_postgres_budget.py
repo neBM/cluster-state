@@ -9,7 +9,7 @@ from pathlib import Path
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SHARED_POSTGRES_MAX_CONNECTIONS = 100
+SHARED_POSTGRES_MAX_CONNECTIONS = 150
 SUPERUSER_RESERVED_CONNECTIONS = 3
 UNBUDGETED_HEADROOM = 25
 
@@ -95,10 +95,19 @@ def main() -> int:
                 "Iris DB_MAX_CONNS",
             ),
         ),
+        "hindsight": (
+            "apps/hindsight/helmrelease.yaml",
+            expect_int(
+                r"HINDSIGHT_API_DB_POOL_MAX_SIZE:\s*['\"]?(\d+)['\"]?",
+                read("apps/hindsight/helmrelease.yaml"),
+                "Hindsight DB pool max",
+            ),
+        ),
     }
 
     expected_shared_db_files = {
         "apps/gitlab/configmap-default-gitlab-config-templates.yaml",
+        "apps/hindsight/helmrelease.yaml",
         "apps/keycloak/deployment-default-keycloak.yaml",
         "apps/matrix/configmap-default-mas-config-template.yaml",
         "apps/matrix/configmap-default-synapse-config.yaml",
