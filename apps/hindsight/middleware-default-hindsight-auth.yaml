@@ -1,0 +1,39 @@
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: hindsight-auth
+  namespace: default
+spec:
+  chain:
+    middlewares:
+    - name: hindsight-auth-login
+    - name: hindsight-auth-forward
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: hindsight-auth-forward
+  namespace: default
+spec:
+  forwardAuth:
+    address: https://hindsight.brmartin.co.uk/oauth2/auth
+    trustForwardHeader: false
+    authRequestHeaders: [Cookie]
+    tls:
+      insecureSkipVerify: false
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: hindsight-auth-login
+  namespace: default
+spec:
+  errors:
+    status: ['401']
+    query: /oauth2/sign_in?rd={url}
+    service:
+      name: hindsight-auth
+      port: 443
+      scheme: https
+      serversTransport: hindsight-auth
+      passHostHeader: true

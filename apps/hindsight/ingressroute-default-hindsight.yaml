@@ -13,6 +13,9 @@ spec:
   routes:
   - kind: Rule
     match: Host(`hindsight.brmartin.co.uk`)
+    middlewares:
+    - name: hindsight-auth
+      namespace: default
     services:
     - name: hindsight-control-plane
       port: 3000

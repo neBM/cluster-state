@@ -4,8 +4,10 @@ Self-hosted [Hindsight](https://hindsight.ai) memory service: the data API, the
 Control Plane web UI, and a `hindsight` database on the shared MartiniBar
 PostgreSQL. First slice: UI exploration only; no agent is wired yet.
 
-- Public UI: <https://hindsight.brmartin.co.uk> (native access-key login;
-  Keycloak SSO is a later option).
+- Public UI: <https://hindsight.brmartin.co.uk> — protected by Keycloak SSO
+  through the shared oauth2-proxy (same forwardAuth pattern as `backups-ui`).
+  The native Control Plane access-key auth is retired (no
+  `HINDSIGHT_CP_ACCESS_KEY` in the Secret).
 - Namespace: `default`. Flux: `HelmRelease/hindsight` (chart
   `oci://images.hindsight.ai/charts/hindsight` `1.4.1`), `HelmRepository/hindsight`,
   `IngressRoute/hindsight`.
@@ -38,16 +40,19 @@ PostgreSQL. First slice: UI exploration only; no agent is wired yet.
 |---|---|
 | `postgres-password` | password of the `hindsight` role on MartiniBar PG |
 | `HINDSIGHT_API_LLM_API_KEY` | dedicated OpenRouter key labelled for Hindsight; embeddings and reranker reuse it (documented fallback) |
-| `HINDSIGHT_API_TENANT_API_KEY` | tenant Bearer token for the API (later slices) |
+| `HINDSIGHT_API_TENANT_API_KEY` | tenant Bearer token for the API |
 | `HINDSIGHT_CP_DATAPLANE_API_KEY` | same value, used by the Control Plane to call the API |
-| `HINDSIGHT_CP_ACCESS_KEY` | Control Plane UI login key |
 
-Read the UI login key (don't paste it into chat or Git):
-
-```sh
-KUBECONFIG="$HOME/.kube/config" kubectl -n default get secret hindsight-secrets \
-  -o jsonpath='{.data.HINDSIGHT_CP_ACCESS_KEY}' | base64 -d; echo
-```
+The UI is gated by the `hindsight-auth` middleware chain on
+`IngressRoute/hindsight`: forwardAuth to the shared oauth2-proxy
+(`https://hindsight.brmartin.co.uk/oauth2/auth`, Keycloak realm `prod`, client
+`oauth2-proxy`, cookie domain `.brmartin.co.uk`), with 401s redirected to
+`/oauth2/sign_in`. The chain reaches the outer gateway from the cluster via the
+selectorless `hindsight-auth` Service/EndpointSlice (`192.168.1.5:443`) and a
+verified-TLS ServersTransport (`serverName: hindsight.brmartin.co.uk`). The
+outer router fragment is unchanged; it has no middleware, and the gate applies
+to every path through the in-cluster Traefik (NodePort included). The internal
+API route is deliberately not behind this chain — it uses its own Bearer auth.
 
 The chart injects every key of `existingSecret` into both the API and the
 control plane via `envFrom`. Acceptable for this slice; split into narrower
