@@ -5,4 +5,8 @@ resources:
 - helmrelease.yaml
 - ingressroute-default-hindsight.yaml
 - ingressroute-api-default-hindsight.yaml
+- middleware-default-hindsight-auth.yaml
+- service-default-hindsight-auth.yaml
+- endpointslice-default-hindsight-auth.yaml
+- serverstransport-default-hindsight-auth.yaml
 namespace: default

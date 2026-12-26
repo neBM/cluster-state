@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: hindsight-auth
+  namespace: default
+spec:
+  type: ClusterIP
+  # Selectorless: the existing shared oauth2-proxy lives behind the outer gateway.
+  ports:
+  - name: https
+    port: 443
+    targetPort: 443
+    protocol: TCP
