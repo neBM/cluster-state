@@ -60,6 +60,10 @@ spec:
         # (HINDSIGHT_API_LLM_API_KEY); embeddings/reranker keys fall back to it.
         HINDSIGHT_API_LLM_PROVIDER: openrouter
         HINDSIGHT_API_LLM_MODEL: qwen/qwen4-35b-a3b
+        # Stable worker id: the chart deploys a Deployment whose hostname changes
+        # on every recreate; without this, tasks left in 'processing' under the
+        # old hostname are never recovered (consolidation/async can stall).
+        HINDSIGHT_API_WORKER_ID: hindsight-api
         HINDSIGHT_API_EMBEDDINGS_PROVIDER: openrouter
         HINDSIGHT_API_EMBEDDINGS_OPENROUTER_MODEL: perplexity/pplx-embed-v1-0.6b
         HINDSIGHT_API_RERANKER_PROVIDER: openrouter
