@@ -26,9 +26,14 @@ Flux. This directory is the source of truth for how it is deployed.
   (`docker-compose.yml` copied from this directory + git-ignored `.env`).
 - Consumers: gitlab, matrix (synapse/mas/bridges/syncv3), keycloak, lldap,
   nextcloud, seerr, temporal, glitchtip, openwebui, feedback, vaultwarden,
-  sogo, iris, pgadmin, n8n, athenaeum, maybe, volts — and SeaweedFS filer
-  metadata (`seaweedfs-filer-postgres` secret). PostgreSQL down = cluster
+  sogo, iris, hindsight, pgadmin, n8n, athenaeum, maybe, volts — and SeaweedFS
+  filer metadata (`seaweedfs-filer-postgres` secret). PostgreSQL down = cluster
   storage down.
+- `max_connections` is **150**, set in `postgresql.auto.conf` (the stock
+  `postgresql.conf` still carries the default 100). This is not declared in
+  `docker-compose.yml`; move it there on the next planned container recreate so
+  the Git source of truth matches the live server. The cluster connection
+  budget (`scripts/validate_shared_postgres_budget.py`) assumes 150.
 
 ## Why compose, and why `network_mode: bridge`
 
@@ -206,3 +211,13 @@ CREATE DATABASE <app> OWNER <app>;
 
 Drupal 12 requires PostgreSQL >= 18 and installs `pg_trgm` (trusted
 extension, so the database owner can `CREATE EXTENSION` it) at install time.
+
+`vector` (pgvector 1.0.0) is **not** trusted. For a database that needs it
+(e.g. `hindsight`), the `postgres` superuser must create it in that database:
+
+```sql
+CREATE ROLE hindsight LOGIN PASSWORD '<generated>';
+CREATE DATABASE hindsight OWNER hindsight;
+\c hindsight
+CREATE EXTENSION vector;
+```
