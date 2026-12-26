@@ -2,7 +2,9 @@
 
 Self-hosted [Hindsight](https://hindsight.ai) memory service: the data API, the
 Control Plane web UI, and a `hindsight` database on the shared MartiniBar
-PostgreSQL. First slice: UI exploration only; no agent is wired yet.
+PostgreSQL. Hermes on Hestia is wired to `Personal Assistant Memory Bank`; the
+`Coding Agents Memory Bank` is ready for opencode on Ivy (installed by hand —
+see `CODING-AGENTS.md`).
 
 - Public UI: <https://hindsight.brmartin.co.uk> — protected by Keycloak SSO
   through the shared oauth2-proxy (same forwardAuth pattern as `backups-ui`).
@@ -11,17 +13,22 @@ PostgreSQL. First slice: UI exploration only; no agent is wired yet.
 - Namespace: `default`. Flux: `HelmRelease/hindsight` (chart
   `oci://images.hindsight.ai/charts/hindsight` `1.4.1`), `HelmRepository/hindsight`,
   `IngressRoute/hindsight`.
-- Data API (`hindsight-api:8888`, `/v1/*`) is not exposed publicly. Its only
-  route is the internal `IngressRoute/hindsight-api` on the in-cluster Traefik
-  (NodePort 30443 on the nodes); it is never added to the outer Traefik
-  gateway. It requires the tenant Bearer key.
+- Data API (`hindsight-api:8888`, `/v1/*`) is Bearer-auth only (no SSO) and has
+  two routes:
+  - internal `IngressRoute/hindsight-api` on the in-cluster Traefik (NodePort
+    30443 on the nodes) for agents on cluster nodes;
+  - public outer Traefik router `k8s-hindsight-api` on standard 443 for generic
+    workstations (e.g. Ivy opencode), portless
+    `https://hindsight-api.brmartin.co.uk`. Public DNS returns the WAN address;
+    Pi-hole answers the LAN address; both land on outer :443, so workstations
+    need no resolver pinning.
 
 ## Internal API access (agents on cluster nodes)
 
 - Hostname: `hindsight-api.brmartin.co.uk`. It resolves internally through
   Pi-hole on Hestia (`192.168.1.5 hindsight-api.brmartin.co.uk`, a
-  host-level local DNS record, not GitOps-managed) and has no outer Traefik
-  router.
+  host-level local DNS record, not GitOps-managed); public DNS returns the
+  WAN address through the wildcard.
 - URL for agents running on a cluster node: `https://hindsight-api.brmartin.co.uk:30443`
   (k3s Traefik NodePort; do not use host port 443 — that is the outer gateway).
   Requires `Authorization: Bearer` with `HINDSIGHT_API_TENANT_API_KEY`.
@@ -29,8 +36,10 @@ PostgreSQL. First slice: UI exploration only; no agent is wired yet.
   `api_url: https://hindsight-api.brmartin.co.uk:30443`,
   `bank_id: Personal Assistant Memory Bank`; key as `HINDSIGHT_API_KEY` in
   `~/.hermes/.env`; `memory.provider: hindsight` in `~/.hermes/config.yaml`.
-- Hosts that are not cluster nodes (e.g. Ivy) cannot use a node-only path;
-  opencode wiring needs its own internal route when that bank is configured.
+- Generic workstations (e.g. Ivy) use the portless public URL
+  `https://hindsight-api.brmartin.co.uk` (outer Traefik 443 → cluster API),
+  which works whether Pi-hole or a public resolver answers. API is Bearer-only;
+  the UI SSO gate does not apply to this host.
 
 ## Login and secrets
 
@@ -50,9 +59,9 @@ The UI is gated by the `hindsight-auth` middleware chain on
 `/oauth2/sign_in`. The chain reaches the outer gateway from the cluster via the
 selectorless `hindsight-auth` Service/EndpointSlice (`192.168.1.5:443`) and a
 verified-TLS ServersTransport (`serverName: hindsight.brmartin.co.uk`). The
-outer router fragment is unchanged; it has no middleware, and the gate applies
-to every path through the in-cluster Traefik (NodePort included). The internal
-API route is deliberately not behind this chain — it uses its own Bearer auth.
+public UI router (`k8s-hindsight`) has no middleware; the gate applies to every
+path through the in-cluster Traefik (NodePort included). The public API router
+(`k8s-hindsight-api`) deliberately has no SSO chain — it stays on Bearer auth.
 
 The chart injects every key of `existingSecret` into both the API and the
 control plane via `envFrom`. Acceptable for this slice; split into narrower
@@ -150,4 +159,7 @@ uv --no-config run --locked --script scripts/validate_shared_postgres_budget.py
   data; schedule logical backups before any agent relies on this store.
 - Recall now depends on OpenRouter (embeddings + reranker remote by design;
   user accepted the internet dependency).
-- Single access key with no SSO for the UI; basic auth for slice 1.
+- The data API is now reachable on the public outer gateway (`:443`) with
+  Bearer-token auth only; the UI stays behind Keycloak SSO. Accepted so a
+  generic workstation (Ivy) works across LAN/WAN resolver fallback without
+  host-specific DNS pinning.
