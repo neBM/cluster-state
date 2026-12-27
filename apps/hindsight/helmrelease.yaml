@@ -60,12 +60,16 @@ spec:
         # (HINDSIGHT_API_LLM_API_KEY); embeddings/reranker keys fall back to it.
         HINDSIGHT_API_LLM_PROVIDER: openrouter
         HINDSIGHT_API_LLM_MODEL: qwen/qwen4-35b-a3b
-        # Temporary bridge until OpenRouter decision models land (#7923):
-        # without this cap, intermediate reflect/mental-model loop turns are
-        # limited to 1024 tokens, which Qwen4's reasoning exhausts before a
-        # next_call reply. It also caps final synthesis, so room is left for
-        # reasoning above the page budget; remove/raise when that path changes.
-        HINDSIGHT_API_REFLECT_MAX_COMPLETION_TOKENS: "8192"
+        # Decision model through OpenRouter's TypeSafe-compatible System One
+        # alias (POST https://openrouter.ai/api/v1/systemone). Hindsight 1.4.1
+        # has no native `openrouter` decision provider (#7923); its `typesafe`
+        # provider speaks that path via the base URL override. The key lives in
+        # hindsight-secrets as HINDSIGHT_API_DECISION_MODEL_API_KEY (same
+        # dedicated OpenRouter key as the LLM). Pin the Jev slug rather than
+        # ~latest so its 32k window stays above the 26k default request ceiling.
+        HINDSIGHT_API_DECISION_MODEL_PROVIDER: typesafe
+        HINDSIGHT_API_DECISION_MODEL_BASE_URL: https://openrouter.ai/api
+        HINDSIGHT_API_DECISION_MODEL_MODEL: typesafe/jev-1.16
         # Stable worker id: the chart deploys a Deployment whose hostname changes
         # on every recreate; without this, tasks left in 'processing' under the
         # old hostname are never recovered (consolidation/async can stall).
