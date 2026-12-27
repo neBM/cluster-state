@@ -48,6 +48,7 @@ PostgreSQL. Hermes on Hestia is wired to `Personal Assistant Memory Bank`; the
 |---|---|
 | `postgres-password` | password of the `hindsight` role on MartiniBar PG |
 | `HINDSIGHT_API_LLM_API_KEY` | dedicated OpenRouter key labelled for Hindsight; embeddings and reranker reuse it (documented fallback) |
+| `HINDSIGHT_API_DECISION_MODEL_API_KEY` | same dedicated OpenRouter key; consumed by the decision model (`typesafe` provider pointed at OpenRouter's System One alias — `typesafe` has no LLM-key fallback) |
 | `HINDSIGHT_API_TENANT_API_KEY` | tenant Bearer token for the API |
 | `HINDSIGHT_CP_DATAPLANE_API_KEY` | same value, used by the Control Plane to call the API |
 
@@ -76,6 +77,7 @@ commit, let Flux reconcile.
 | Role | Slug | Notes |
 |---|---|---|
 | LLM | `qwen/qwen4-35b-a3b` | $0.02/$0.15 per M at selection (promo; list $0.06/$0.36); 1M ctx; 65,536 max output; JSON-schema structured outputs; best stand-alone quality/cost on Hindsight's leaderboard (86.8% quality, $18/1k cases) |
+| Decision model | `typesafe/jev-1.16` via `typesafe` provider | OpenRouter's TypeSafe-compatible System One alias (`https://openrouter.ai/api/v1/systemone`; base URL override `https://openrouter.ai/api`); Jev's 32k window vs 26k default request ceiling; ~$0.021/M input. Reflect and mental-model refresh use it, so Qwen4 only writes; traces label provider `typesafe`. A native `openrouter` provider is requested upstream (#7923) |
 | Embeddings | `perplexity/pplx-embed-v1-0.6b` | **$0.004/M**; 32K ctx; 1024-dim; sole provider Perplexity through OpenRouter; Hindsight's documented default for its `openrouter` embedding provider |
 | Reranker | `mongodb/rerank-3-lite` | **$0.02/M tokens**; 32K ctx; equal-cost alt `cohere/rerank-5-fast` |
 | Knowledge-bank embedder | `text` | Reuses the memory embedder; keeps the ~3.7 GiB EmbeddingGemma 2 from ever loading (KB is text-only) |
