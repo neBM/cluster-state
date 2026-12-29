@@ -429,13 +429,23 @@ class RetentionTests(RetentionFixture):
             with self.assertRaises(PermissionError):
                 r.open_ids(proc, roots=(self.cache,))
 
-    def mount_owner(self, pid='self', mountpoint='/', device=None):
+    def mount_owner(self, pid='self', mountpoint='/', device=None, *, namespace=None, chroot=None):
         proc = self.base / 'proc'
         owner = proc / pid
         (owner / 'ns').mkdir(parents=True, exist_ok=True)
-        (owner / 'ns/mnt').touch()
-        if not (owner / 'root').exists():
-            (owner / 'root').symlink_to(self.base, target_is_directory=True)
+        if namespace is None:
+            (owner / 'ns/mnt').touch()
+        else:
+            shared = proc / 'namespaces' / namespace
+            shared.parent.mkdir(parents=True, exist_ok=True)
+            shared.touch(exist_ok=True)
+            os.link(shared, owner / 'ns/mnt')
+        if chroot is None:
+            if not (owner / 'root').exists():
+                (owner / 'root').symlink_to(self.base, target_is_directory=True)
+        else:
+            (self.base / chroot).mkdir(parents=True, exist_ok=True)
+            (owner / 'root').symlink_to(self.base / chroot, target_is_directory=True)
         device = self.cache.stat().st_dev if device is None else device
         record = (f'1 0 {os.major(device)}:{os.minor(device)} / {mountpoint} '
                   'rw - xfs fixture rw\n')
@@ -485,6 +495,29 @@ class RetentionTests(RetentionFixture):
         self.assertIn(r.identity((path / 'nested').stat()), r.mount_ids(self.cache.stat().st_dev, proc))
         self.run_retention(execute=True, mounts=lambda: r.mount_ids(self.cache.stat().st_dev, proc))
         self.assertTrue(path.exists())
+
+    def test_chrooted_empty_mountinfo_uses_full_root_sibling(self):
+        path = self.candidate(self.cache, 'mounted', 40)
+        proc, _ = self.mount_owner()
+        _, chroot = self.mount_owner('123', namespace='dovecot', chroot='chroot')
+        (chroot / 'mountinfo').write_text('')
+        self.mount_owner('124', namespace='dovecot', mountpoint='/alias\\040mount')
+        (self.base / 'alias mount').symlink_to(path / 'nested', target_is_directory=True)
+        original_iterdir = Path.iterdir
+        def ordered(p):
+            if p == proc:
+                return iter([p / '123', p / '124'])
+            return original_iterdir(p)
+        with patch.object(Path, 'iterdir', ordered):
+            mounted = r.mount_ids(self.cache.stat().st_dev, proc)
+        self.assertIn(r.identity((path / 'nested').stat()), mounted)
+
+    def test_chrooted_only_mount_namespace_refuses(self):
+        self.mount_owner()
+        _, chroot = self.mount_owner('123', namespace='dovecot', chroot='chroot')
+        (chroot / 'mountinfo').write_text('')
+        with self.assertRaisesRegex(r.Refuse, 'empty mountinfo'):
+            r.mount_ids(self.cache.stat().st_dev, self.base / 'proc')
 
     def test_relevant_mount_access_and_metadata_fail_closed(self):
         self.mount_owner()
