@@ -176,14 +176,16 @@ The next operation also waits for the previous restoration holder to retire.
 
 State is deliberately **metadata-only in Git** (`ssa: Merge`, prune disabled).
 Before activation the operator must qualify Flux field ownership, create dynamic
-`data["state.json"]` explicitly using schema1, the exact ConfigMap UID, current
-`policy_hash()` from the mounted two-file policy bundle, runner2, heartbeat0,
-phaseIDLE, operationnull and gc_holdernull. There is no automatic missing-state bootstrap or
-baseline-false default. A policy rollout requires a closed, reconciled operation
-and explicit operator migration of the policy identity; never reset a live latch.
+`data["state.json"]` explicitly using schema1, the exact ConfigMap UID, runner2,
+heartbeat0, phaseIDLE, operationnull and gc_holdernull. There is no automatic
+missing-state bootstrap or baseline-false default. The ConfigMap UID and schema
+are the state identity; a legacy `policy` field is rejected, and routine
+policy-bundle changes require no state migration. An incompatible state-schema
+change requires a closed, reconciled operation and explicit operator migration;
+never reset a live latch.
 Controls alone mount the separately provisioned immutable token Secret read-only;
 no Secret API permissions are granted. Token rotation must update the declared
-expiry bound and requalify the closed policy identity before expiry.
+expiry bound before expiry.
 
 `Hestia CI Maintenance Recovery Unhealthy` is a **warning**, routed by the existing
 notify-only policy. It detects retained failed controller/worker Jobs and missing
@@ -218,11 +220,10 @@ Sequence that clears it:
    token and confirm the `paused: false` readback.
 3. Collapse the state to the clean idle baseline — the shape
    `reap_stale_holder` writes. Keep `schema`, `uid` (must still equal the
-   ConfigMap UID), `policy` and `runner`; set `phase: IDLE`, `operation: null`,
+   ConfigMap UID) and `runner`; set `phase: IDLE`, `operation: null`,
    `gc_holder: null`, `heartbeat: now`. Patch only `data["state.json"]` of
    `ci-maintenance/hestia-ci-maintenance-state`; never delete or recreate the
-   ConfigMap (its UID and the policy hash identify the state; `validate()`
-   rejects replacements).
+   ConfigMap (its UID identifies the state; `validate()` rejects replacements).
 4. Verify recovery resumes: the next minutely
    `hestia-ci-maintenance-recovery` Job completes (not Failed), `heartbeat`
    advances, and a queued amd64 job starts. The next hourly `:47` admission
@@ -242,7 +243,7 @@ and legacy container store, not the new Pod-owned graphroot:
   `--transient-store` with `/run/ci-containers-prune/vfs` and `/tmp/libpod-vfs`
   scratch so it does not open the overlay libpod database. Both still target only
   `/var/lib/ci-containers-nocow/storage`; there is no recurring no-age retirement.
-  Scheduled GC requires exact native Job/Pod/policy identity and the daily slot's
+  Scheduled GC requires exact native Job/Pod/policy-bundle identity and the daily slot's
   one-shot ADMITTED-to-CLAIMED CAS, atomically recording the shared named ConfigMap's
   single `gc_holder={identity,claimed_at}` slot. Missing, late, sealed or wrong-slot
   control admission never falls back to manual GC. While awaiting a grant, GC

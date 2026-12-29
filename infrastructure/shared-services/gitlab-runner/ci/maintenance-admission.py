@@ -74,21 +74,14 @@ def identity(value):
     return value
 
 
-def policy_hash():
-    directory = Path(__file__).resolve().parent
-    return hashlib.sha256(b'runner2-admission-v1\0' +
-                          (directory / 'maintenance-admission.py').read_bytes() +
-                          (directory / 'cache-retention.py').read_bytes()).hexdigest()
-
-
-def validate(state, uid, policy):
+def validate(state, uid):
     require(type(state) is dict and set(state) == {
-        'schema', 'uid', 'policy', 'runner', 'heartbeat', 'phase', 'operation', 'gc_holder'}, 'invalid state fields')
+        'schema', 'uid', 'runner', 'heartbeat', 'phase', 'operation', 'gc_holder'}, 'invalid state fields')
     require(type(state['schema']) is int and state['schema'] == 1
             and type(state['runner']) is int and state['runner'] == 2
-            and state['uid'] == uid and text(uid) and state['policy'] == policy
+            and state['uid'] == uid and text(uid)
             and type(state['heartbeat']) is int and state['heartbeat'] >= 0
-            and state['phase'] in PHASES, 'invalid state identity or policy')
+            and state['phase'] in PHASES, 'invalid state identity')
     gc = state['gc_holder']
     if gc is not None:
         require(type(gc) is dict and set(gc) == {'identity', 'claimed_at'}
@@ -119,7 +112,7 @@ def validate(state, uid, policy):
             and op['recover_by'] == op['slot'] + 2700
             and op['write'] in {'none', 'pause', 'restore', 'unknown'}
             and text(op['outcome']), 'invalid operation values')
-    expected = hashlib.sha256(f"{op['slot']}:{op['coordinator']['uid']}:{policy}".encode()).hexdigest()
+    expected = hashlib.sha256(f"{op['slot']}:{op['coordinator']['uid']}".encode()).hexdigest()
     require(op['id'] == expected, 'invalid operation generation')
     require(not op['claimed'] or op['worker'] is not None, 'missing claimant')
     require(state['phase'] not in {'ADMITTED', 'CLAIMED'} or
@@ -159,8 +152,8 @@ class HTTP:
 
 
 class Store:
-    def __init__(self, api, policy):
-        self.api, self.policy, self.uid = api, policy, None
+    def __init__(self, api):
+        self.api, self.uid = api, None
 
     def read(self):
         cm, _ = self.api.request('GET', STATE)
@@ -173,7 +166,7 @@ class Store:
             self.uid = meta['uid']
         require(self.uid == meta['uid'], 'state object replaced')
         state = json.loads(cm['data']['state.json'])
-        validate(state, self.uid, self.policy)
+        validate(state, self.uid)
         return cm, state
 
     def save(self, cm, state, attempts=3):
@@ -182,7 +175,7 @@ class Store:
             # recovery writer; every other field is transition identity.
             return (set(left) == set(right)
                     and all(left[k] == right[k] for k in left if k != 'heartbeat'))
-        validate(state, self.uid, self.policy)
+        validate(state, self.uid)
         base = json.loads(cm['data']['state.json'])
         desired = copy.deepcopy(cm)
         desired['data'] = {'state.json': json.dumps(state, sort_keys=True, separators=(',', ':'))}
@@ -203,7 +196,7 @@ class Store:
                     raise Conflict('state conflict; concurrent transition')
                 base = fresh
                 state = dict(state, heartbeat=fresh['heartbeat'])
-                validate(state, self.uid, self.policy)
+                validate(state, self.uid)
                 desired = copy.deepcopy(fresh_cm)
                 desired['data'] = {'state.json': json.dumps(state, sort_keys=True, separators=(',', ':'))}
         _, observed = self.read()
@@ -436,8 +429,8 @@ def ci_drained(snapshot, self_uid=None):
     return True
 
 
-def new_operation(slot, coord, policy):
-    return {'id': hashlib.sha256(f"{slot}:{coord['uid']}:{policy}".encode()).hexdigest(),
+def new_operation(slot, coord):
+    return {'id': hashlib.sha256(f"{slot}:{coord['uid']}".encode()).hexdigest(),
             'slot': slot, 'coordinator': coord, 'worker': None, 'claimed': False,
             'holder': None, 'baseline': False, 'restore_required': True, 'write': 'pause',
             'drain_by': slot + 1200, 'cleanup_by': slot + 1800, 'recover_by': slot + 2700,
@@ -475,7 +468,7 @@ def coordinate(store, gitlab, me, now=time.time, sleep=time.sleep):
     restore_required = not baseline
     if not restore_required:
         return
-    state['operation'] = new_operation(slot, me, store.policy)
+    state['operation'] = new_operation(slot, me)
     state['phase'] = 'PAUSE_INTENT'
     store.save(cm, state)  # Must be durable/read back before the only pause attempt.
     try:
@@ -710,7 +703,7 @@ class WorkerFence:
 def kube_store():
     sa = Path('/var/run/secrets/kubernetes.io/serviceaccount')
     base = 'https://' + os.environ['KUBERNETES_SERVICE_HOST'] + ':' + os.environ['KUBERNETES_SERVICE_PORT_HTTPS']
-    return Store(HTTP(base, (sa / 'token').read_text().strip(), str(sa / 'ca.crt')), policy_hash())
+    return Store(HTTP(base, (sa / 'token').read_text().strip(), str(sa / 'ca.crt')))
 
 
 def self_identity(api):
