@@ -194,7 +194,14 @@ The in-state heartbeat refuses new pauses after150 seconds. At45 minutes an
 unclosed operation latches ALERT; ALERT refuses new cleanup/pauses and recovery
 Jobs fail visibly. An HTTP PUT timeout or crash with an unacknowledged durable
 write intent is remote-effect-unknown: latch ALERT, do not issue speculative PUTs.
-A readback alone cannot rule out a delayed write. The operator must establish
+A readback alone cannot rule out a delayed write. Idempotent GET observations
+(state reads, Pod snapshots and GitLab reads) are retried up to three times on
+transient transport failures within the existing execution deadlines. A state
+CAS whose PUT response is lost is confirmed by reading back the exact intended
+transition (ignoring only the heartbeat stamp); an unchanged state plus a
+heartbeat race is retried from the fresh revision. Effect PUTs are never retried,
+so an unacknowledged pause/restore remains remote-effect-unknown and still
+latches ALERT. The operator must establish
 remote request quiescence, exact owner retirement and actual Runner2 baseline,
 then explicitly reconcile the same state. Never delete the ConfigMap to silence
 the warning. Ordinary acknowledged pause plus coordinator failure restores through
@@ -207,8 +214,9 @@ REFUSED: latched ALERT; operator reconciliation required`) and `coordinate`
 refuses (`operation not closed`), so Runner2 stays paused and every amd64 CI job
 queues instance-wide. The latch clears only through operator action. The
 recurring cause is `recovery-api-or-credential-unavailable`: the per-minute
-`recover` could not reach GitLab (HTTP timeout is 5 s) while an operation was
-open; after the blip passes the latch remains even though the API is healthy.
+`recover` could not reach GitLab (5 s per-attempt HTTP timeout across three
+bounded read attempts) while an operation was open; after the blip passes the
+latch remains even though the API is healthy.
 Sequence that clears it:
 
 1. Establish remote request quiescence: the operation's coordinator pod is

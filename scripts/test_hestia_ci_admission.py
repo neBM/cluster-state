@@ -10,6 +10,9 @@ class FakeAPI:
                    'namespace': 'ci-maintenance', 'uid': 'state-uid', 'resourceVersion': '1'},
                    'data': {'state.json': json.dumps(state)}}
         self.snapshot, self.jobs, self.fail_save = snapshot, jobs, False
+        self.state_read_timeouts = 0
+        self.timeout_phase = None
+        self.commit_then_timeout_phase = None
 
     def request(self, method, path, body=None):
         if path == a.STATE:
@@ -20,6 +23,15 @@ class FakeAPI:
                     raise a.Conflict('fixture CAS')
                 self.cm = copy.deepcopy(body)
                 self.cm['metadata']['resourceVersion'] = str(int(self.cm['metadata']['resourceVersion']) + 1)
+                if self.commit_then_timeout_phase == json.loads(self.cm['data']['state.json'])['phase']:
+                    self.commit_then_timeout_phase = None
+                    raise TimeoutError('fixture lost save response')
+            else:
+                if self.state_read_timeouts and (
+                        self.timeout_phase is None
+                        or json.loads(self.cm['data']['state.json'])['phase'] == self.timeout_phase):
+                    self.state_read_timeouts -= 1
+                    raise TimeoutError('fixture state read timeout')
             return copy.deepcopy(self.cm), {}
         if any(path.startswith(p) for p in (a.PODS, a.CONTROL_PODS, a.WORKER_PODS)):
             namespace = path.split('/')[4]
@@ -33,6 +45,7 @@ class FakeGitLab:
     def __init__(self, paused=False):
         self.paused, self.puts, self.unknown = paused, [], False
         self.pages, self.queries = {}, []
+        self.get_timeouts = 0
 
     def request(self, method, path, body=None):
         if method == 'PUT':
@@ -43,6 +56,9 @@ class FakeGitLab:
                 raise TimeoutError('fixture effect unknown')
             return {'id': 2, 'paused': self.paused}, {}
         if path == '/runners/2':
+            if self.get_timeouts:
+                self.get_timeouts -= 1
+                raise TimeoutError('fixture runner read timeout')
             return {'id': 2, 'paused': self.paused}, {}
         parsed = urllib.parse.urlsplit(path)
         query = urllib.parse.parse_qs(parsed.query)
@@ -848,6 +864,50 @@ class AdmissionTests(unittest.TestCase):
         self.recover()
         self.assertFalse(self.gl.paused)
         self.assertEqual(self.state()['phase'], 'DONE')
+
+    def test_transient_post_pause_state_read_timeout_retries_and_admits(self):
+        self.api.timeout_phase = 'PAUSE_INTENT'
+        self.api.state_read_timeouts = 1
+        self.coordinate()
+        self.assertEqual(self.state()['phase'], 'ADMITTED')
+        self.assertEqual(self.state()['operation']['write'], 'none')
+        self.assertEqual(self.gl.puts, [{'paused': True}])
+
+    def test_committed_state_save_timeout_reconciles_by_readback(self):
+        self.api.commit_then_timeout_phase = 'DRAINING'
+        self.coordinate()
+        self.assertEqual(self.state()['phase'], 'ADMITTED')
+        self.assertEqual(self.state()['operation']['write'], 'none')
+        self.assertEqual(self.gl.puts, [{'paused': True}])
+
+    def test_persistent_state_read_timeout_fails_before_pause(self):
+        self.api.state_read_timeouts = 99
+        with self.assertRaises(TimeoutError):
+            self.coordinate()
+        self.assertEqual(self.gl.puts, [])
+        self.assertEqual(99 - self.api.state_read_timeouts, a.READ_ATTEMPTS)
+        self.api.state_read_timeouts = 0
+        self.assertEqual(self.state()['phase'], 'IDLE')
+
+    def test_transient_gitlab_read_timeout_does_not_latch_recovery(self):
+        self.coordinate()
+        self.finish('coord')
+        self.clock = self.slot + 1801
+        self.gl.get_timeouts = 1
+        self.recover()
+        self.assertEqual(self.state()['phase'], 'DONE')
+        self.assertFalse(self.gl.paused)
+
+    def test_exhausted_gitlab_read_timeout_still_latches_recovery(self):
+        self.coordinate()
+        self.finish('coord')
+        self.clock = self.slot + 1801
+        self.gl.get_timeouts = 99
+        with self.assertRaises(a.Refuse):
+            self.recover()
+        self.assertEqual(self.state()['phase'], 'ALERT')
+        self.assertEqual(self.state()['operation']['outcome'], 'recovery-api-or-credential-unavailable')
+        self.assertEqual(99 - self.gl.get_timeouts, a.READ_ATTEMPTS)
 
     def test_unknown_pause_and_restore_latch_no_extra_put(self):
         self.gl.unknown = True
