@@ -711,7 +711,7 @@ class LegacyS3ConfigTests(unittest.TestCase):
         jobs = [d for d in self.docs if d["kind"] == "Job"
                 and d["metadata"].get("labels", {}).get("app") == "gitlab"
                 and d["metadata"].get("labels", {}).get("component") == "migrations"]
-        self.assertEqual([d["metadata"]["name"] for d in jobs], ["gitlab-migrations-v19.5.5-r1"])
+        self.assertEqual([d["metadata"]["name"] for d in jobs], ["gitlab-migrations-v19.6.4-r1"])
         job = jobs[0]
         for metadata in (job["metadata"], job["spec"]["template"]["metadata"]):
             for annotation in (policy, "kustomize.toolkit.fluxcd.io/force",
