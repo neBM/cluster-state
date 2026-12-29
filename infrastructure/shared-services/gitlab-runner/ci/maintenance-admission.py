@@ -63,6 +63,22 @@ def require(condition, reason):
         raise Refuse(reason)
 
 
+TRANSIENT_ERRORS = (TimeoutError, urllib.error.URLError, OSError)
+READ_ATTEMPTS = 3
+
+
+def retry_get(api, path, attempts=READ_ATTEMPTS):
+    """Retry idempotent GET reads on transient transport failures."""
+    for attempt in range(attempts):
+        try:
+            return api.request('GET', path)
+        except urllib.error.HTTPError:
+            raise
+        except TRANSIENT_ERRORS:
+            if attempt + 1 >= attempts:
+                raise
+
+
 def text(value):
     return type(value) is str and bool(value) and len(value) <= 256
 
@@ -156,7 +172,7 @@ class Store:
         self.api, self.uid = api, None
 
     def read(self):
-        cm, _ = self.api.request('GET', STATE)
+        cm, _ = retry_get(self.api, STATE)
         require(type(cm) is dict and cm.get('kind') == 'ConfigMap', 'invalid state object')
         meta = cm.get('metadata', {})
         require(meta.get('name') == 'hestia-ci-maintenance-state' and meta.get('namespace') == 'ci-maintenance'
@@ -184,14 +200,19 @@ class Store:
         # per-minute recovery heartbeat, so retry the read-modify-write from the
         # fresh revision while keeping the intended transition and the newer
         # liveness stamp. Any semantic concurrent change still fails closed.
+        # A timed-out/transport-failed PUT may already have committed; reading
+        # the exact desired transition back proves it landed, so retry only
+        # when the state is unchanged apart from the allowed heartbeat race.
         for attempt in range(attempts):
             try:
                 self.api.request('PUT', STATE, desired)
                 break
-            except Conflict:
+            except (Conflict,) + TRANSIENT_ERRORS:
                 if attempt + 1 == attempts:
                     raise
                 fresh_cm, fresh = self.read()
+                if transition_only(fresh, state):
+                    return fresh
                 if not transition_only(fresh, base):
                     raise Conflict('state conflict; concurrent transition')
                 base = fresh
@@ -206,7 +227,7 @@ class Store:
 
 def pods(api, namespace='ci'):
     require(namespace in {'ci', 'ci-maintenance', WORKER_NAMESPACE}, 'invalid observation namespace')
-    value, _ = api.request('GET', '/api/v1/namespaces/' + namespace + '/pods?limit=500')
+    value, _ = retry_get(api, '/api/v1/namespaces/' + namespace + '/pods?limit=500')
     require(type(value) is dict and type(value.get('items')) is list
             and type(value.get('metadata')) is dict and value['metadata'].get('continue', '') == '',
             'incomplete Pod snapshot')
@@ -257,7 +278,7 @@ def scheduled(api, pod, cron, allow_manual=False):
     require(cron in {CACHE, GC, CACHE_CONTROL, GC_CONTROL}, 'unknown scheduled role')
     namespace = WORKER_NAMESPACE if cron in {CACHE, GC} else 'ci-maintenance'
     require(ident['namespace'] == namespace, 'wrong scheduled namespace')
-    job, _ = api.request('GET', '/apis/batch/v1/namespaces/' + ident['namespace'] + '/jobs/' + urllib.parse.quote(ident['job'], safe=''))
+    job, _ = retry_get(api, '/apis/batch/v1/namespaces/' + ident['namespace'] + '/jobs/' + urllib.parse.quote(ident['job'], safe=''))
     require(job.get('metadata', {}).get('uid') == ident['job_uid']
             and job['metadata'].get('namespace') == namespace
             and job['metadata'].get('name') == ident['job']
@@ -304,7 +325,7 @@ def terminal(snapshot, ident):
 
 
 def runner(api):
-    value, _ = api.request('GET', '/runners/2')
+    value, _ = retry_get(api, '/runners/2')
     require(type(value) is dict and type(value.get('id')) is int and value['id'] == 2
             and type(value.get('paused')) is bool, 'invalid Runner2 readback')
     return value['paused']
@@ -356,8 +377,8 @@ def gc_claim(store, me, gate, now=time.time, sleep=time.sleep):
     require(me['namespace'] == WORKER_NAMESPACE, 'wrong GC namespace')
     own = next((p for p in pods(store.api, WORKER_NAMESPACE) if pod_identity(p) == me), None)
     require(own is not None and own['metadata']['labels'].get('app') == 'hestia-ci-store-gc', 'GC identity absent')
-    job, _ = store.api.request('GET', '/apis/batch/v1/namespaces/' + WORKER_NAMESPACE + '/jobs/'
-                              + urllib.parse.quote(me['job'], safe=''))
+    job, _ = retry_get(store.api, '/apis/batch/v1/namespaces/' + WORKER_NAMESPACE + '/jobs/'
+                       + urllib.parse.quote(me['job'], safe=''))
     meta = job.get('metadata', {})
     template = job.get('spec', {}).get('template', {})
     require(meta.get('namespace') == WORKER_NAMESPACE and meta.get('name') == me['job']
@@ -393,7 +414,7 @@ def drained(api):
         while True:
             require(page not in seen_pages and len(seen_pages) < 100, 'unbounded/incomplete jobs pagination')
             seen_pages.add(page)
-            values, headers = api.request('GET', '/runners/2/jobs?status=' + status + '&per_page=100&page=' + page)
+            values, headers = retry_get(api, '/runners/2/jobs?status=' + status + '&per_page=100&page=' + page)
             require(type(values) is list, 'invalid jobs page')
             for value in values:
                 require(type(value) is dict and type(value.get('id')) is int and value['id'] > 0
