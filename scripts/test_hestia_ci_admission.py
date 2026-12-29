@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """CI admission / maintenance state-machine tests (pause/drain/claim/recover)."""
+import hashlib
 from _ci_testkit import *  # noqa: F401,F403
 
 
@@ -57,7 +58,6 @@ class AdmissionTests(unittest.TestCase):
         self.slot = 1793872020  # Replaced below with an exact UTC minute47.
         self.slot = self.slot // 3600 * 3600 + 47 * 60
         self.clock = self.slot + 10
-        self.policy = 'f' * 64
         self.coordinator = self.pod('coord', 'hestia-ci-maintenance-admission')
         self.worker = self.pod('worker', 'hestia-ci-cache-retention')
         self.recovery = self.pod('recovery', 'hestia-ci-maintenance-recovery')
@@ -70,10 +70,10 @@ class AdmissionTests(unittest.TestCase):
             'ownerReferences': [{'kind': 'CronJob', 'name': p['metadata']['labels']['app'],
                                  'controller': True, 'uid': 'cron-uid'}]},
             'spec': {'template': {'spec': copy.deepcopy(p['spec'])}}} for p in snapshot}
-        state = {'schema': 1, 'runner': 2, 'uid': 'state-uid', 'policy': self.policy,
+        state = {'schema': 1, 'runner': 2, 'uid': 'state-uid',
                  'heartbeat': self.clock, 'phase': 'IDLE', 'operation': None, 'gc_holder': None}
         self.api = FakeAPI(state, snapshot, jobs)
-        self.store = a.Store(self.api, self.policy)
+        self.store = a.Store(self.api)
         self.gl = FakeGitLab()
         self.me, self.who, self.rec = map(a.pod_identity, snapshot)
 
@@ -195,7 +195,7 @@ class AdmissionTests(unittest.TestCase):
         self.clock = self.slot + 1
         state = self.state()
         state['phase'] = 'DRAINING'
-        state['operation'] = a.new_operation(self.slot, self.me, self.policy)
+        state['operation'] = a.new_operation(self.slot, self.me)
         state['operation']['write'] = 'none'
         self.save(state)
         def materialize(_):
@@ -230,7 +230,7 @@ class AdmissionTests(unittest.TestCase):
         self.clock = self.slot + 1
         state = self.state()
         state['phase'] = 'DRAINING'
-        state['operation'] = a.new_operation(self.slot, self.me, self.policy)
+        state['operation'] = a.new_operation(self.slot, self.me)
         state['operation']['write'] = 'none'
         self.save(state)
         def grant(_):
@@ -266,7 +266,7 @@ class AdmissionTests(unittest.TestCase):
                 state = self.state()
                 if kind == 'cross-slot':
                     state['phase'] = 'DRAINING'
-                    state['operation'] = a.new_operation(self.slot + 1800, self.me, self.policy)
+                    state['operation'] = a.new_operation(self.slot + 1800, self.me)
                     state['operation']['write'] = 'none'
                 elif kind == 'expired':
                     self.clock = self.slot + 1200
@@ -412,7 +412,7 @@ class AdmissionTests(unittest.TestCase):
                 if wait_phase != 'IDLE':
                     state = self.state()
                     state['phase'] = wait_phase
-                    state['operation'] = a.new_operation(self.slot, self.me, self.policy)
+                    state['operation'] = a.new_operation(self.slot, self.me)
                     if wait_phase == 'DRAINING':
                         state['operation']['write'] = 'none'
                     self.save(state)
@@ -1093,9 +1093,9 @@ class AdmissionTests(unittest.TestCase):
         # non-terminal operation skip its restore to clean IDLE, and a present
         # holder is never reaped even in DONE.
         snapshot = a.snapshot_all(self.api)
-        base = {'schema': 1, 'runner': 2, 'uid': 'state-uid', 'policy': self.policy,
+        base = {'schema': 1, 'runner': 2, 'uid': 'state-uid',
                 'heartbeat': self.clock, 'phase': 'DONE', 'gc_holder': None,
-                'operation': a.new_operation(self.slot, self.me, self.policy)}
+                'operation': a.new_operation(self.slot, self.me)}
         base['operation']['holder'] = self.rec
         base['operation']['write'], base['operation']['restored'] = 'none', True
         gone = [p for p in snapshot if p['metadata']['name'] != 'recovery']
@@ -1115,6 +1115,18 @@ class AdmissionTests(unittest.TestCase):
         self.assertTrue(a.reap_stale_holder(done, gone))
         self.assertEqual(done['phase'], 'IDLE')
         self.assertIsNone(done['operation'])
+
+    def test_state_identity_is_configmap_uid_not_policy_bytes(self):
+        # State identity is the schema plus the ConfigMap UID. No policy stamp
+        # is part of state, and operation identity derives only from the slot
+        # and coordinator UID, so routine bundle changes cannot stall recovery.
+        state = self.state()
+        self.assertNotIn('policy', state)
+        with self.assertRaisesRegex(a.Refuse, 'invalid state fields'):
+            self.save(dict(state, policy='f' * 64))
+        op = a.new_operation(self.slot, self.me)
+        expected = hashlib.sha256(f"{self.slot}:{self.me['uid']}".encode()).hexdigest()
+        self.assertEqual(op['id'], expected)
 
 
 class AdmissionBootstrapTests(unittest.TestCase):
