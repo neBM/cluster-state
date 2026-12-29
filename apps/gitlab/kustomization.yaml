@@ -35,7 +35,7 @@ configMapGenerator:
   literals:
   - appVersion=v19.5.5
   # renovate: datasource=docker depName=registry.gitlab.com/gitlab-org/build/cng/gitlab-webservice-ce
-  - migrationVersion=v19.5.5
+  - migrationVersion=v19.6.4
   - migrationRunSuffix=r1
 replacements:
 - source:
