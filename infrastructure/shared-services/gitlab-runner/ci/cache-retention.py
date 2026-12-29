@@ -189,53 +189,12 @@ def snapshot(path, device, mounted=frozenset(), busy=frozenset(), *, workspace=F
 def mount_ids(device, proc=Path('/proc')):
     """Resolve only cleanup-filesystem mounts, across all visible namespaces."""
     result = set()
-    seen = set()
     owners = [proc / 'self', *(p for p in proc.iterdir() if p.name.isdecimal())]
+    full_root = os.readlink(proc / 'self' / 'root')
+    namespaces = {}
     for owner in owners:
         try:
             namespace = identity((owner / 'ns/mnt').stat())
-            if namespace in seen:
-                continue
-            lines = (owner / 'mountinfo').read_text().splitlines()
-            if not lines:
-                raise Refuse('empty mountinfo')
-            mount_numbers = set()
-            for line in lines:
-                fields = line.split()
-                if (len(fields) < 10 or fields[-4] != '-' or '-' in fields[:-4]
-                        or not re.fullmatch(r'[1-9][0-9]*', fields[0])
-                        or not re.fullmatch(r'0|[1-9][0-9]*', fields[1])
-                        or fields[0] in mount_numbers):
-                    raise Refuse('malformed or ambiguous mountinfo record')
-                mount_numbers.add(fields[0])
-                if not re.fullmatch(r'(0|[1-9][0-9]*):(0|[1-9][0-9]*)', fields[2]):
-                    raise Refuse('invalid mountinfo device')
-                major, minor = map(int, fields[2].split(':'))
-                try:
-                    mount_device = os.makedev(major, minor)
-                    if (os.major(mount_device), os.minor(mount_device)) != (major, minor):
-                        raise ValueError('device does not round trip')
-                except (ValueError, OverflowError) as error:
-                    raise Refuse('invalid mountinfo device') from error
-                # Mountpoints are paths, but unrelated roots may be opaque
-                # kernel objects (e.g. nsfs). Require path roots only on target.
-                for value in (fields[3:5] if mount_device == device else fields[4:5]):
-                    if (not value.startswith('/') or '\x00' in value
-                            or re.search(r'\\(?!040|011|012|134)', value)
-                            or any(part in {'.', '..'} for part in value.split('/'))):
-                        raise Refuse('invalid mountinfo path')
-                # Only a validated kernel device identity can exclude a mount.
-                # Cross-device tree entries are independently rejected by snapshot.
-                if mount_device != device:
-                    continue
-                mountpoint = fields[4]
-                for encoded, decoded in (('\\040', ' '), ('\\011', '\t'), ('\\012', '\n'), ('\\134', '\\')):
-                    mountpoint = mountpoint.replace(encoded, decoded)
-                st = (owner / 'root' / mountpoint.lstrip('/')).stat()
-                if st.st_dev != device:
-                    raise Refuse('relevant mount device changed')
-                result.add(identity(st))
-            seen.add(namespace)
         except (FileNotFoundError, ProcessLookupError):
             # A vanished process/namespace is a race, not negative mount evidence.
             # Missing metadata or relevant roots in a live namespace still refuse.
@@ -246,6 +205,75 @@ def mount_ids(device, proc=Path('/proc')):
             except (FileNotFoundError, ProcessLookupError):
                 continue
             raise
+        namespaces.setdefault(namespace, []).append(owner)
+
+    def gone(owner):
+        try:
+            (owner / 'ns/mnt').stat()
+        except (FileNotFoundError, ProcessLookupError):
+            return True
+        return False
+
+    for group in namespaces.values():
+        parsed = False
+        for owner in group:
+            try:
+                # A chrooted process only sees mounts below its chroot; its
+                # mountinfo can be empty (e.g. dovecot imap-login). A root-/
+                # sibling gives the complete mount table for the namespace.
+                if os.readlink(owner / 'root') != full_root:
+                    continue
+                lines = (owner / 'mountinfo').read_text().splitlines()
+                if not lines:
+                    raise Refuse('empty mountinfo')
+                mount_numbers = set()
+                found = set()
+                for line in lines:
+                    fields = line.split()
+                    if (len(fields) < 10 or fields[-4] != '-' or '-' in fields[:-4]
+                            or not re.fullmatch(r'[1-9][0-9]*', fields[0])
+                            or not re.fullmatch(r'0|[1-9][0-9]*', fields[1])
+                            or fields[0] in mount_numbers):
+                        raise Refuse('malformed or ambiguous mountinfo record')
+                    mount_numbers.add(fields[0])
+                    if not re.fullmatch(r'(0|[1-9][0-9]*):(0|[1-9][0-9]*)', fields[2]):
+                        raise Refuse('invalid mountinfo device')
+                    major, minor = map(int, fields[2].split(':'))
+                    try:
+                        mount_device = os.makedev(major, minor)
+                        if (os.major(mount_device), os.minor(mount_device)) != (major, minor):
+                            raise ValueError('device does not round trip')
+                    except (ValueError, OverflowError) as error:
+                        raise Refuse('invalid mountinfo device') from error
+                    # Mountpoints are paths, but unrelated roots may be opaque
+                    # kernel objects (e.g. nsfs). Require path roots only on target.
+                    for value in (fields[3:5] if mount_device == device else fields[4:5]):
+                        if (not value.startswith('/') or '\x00' in value
+                                or re.search(r'\\(?!040|011|012|134)', value)
+                                or any(part in {'.', '..'} for part in value.split('/'))):
+                            raise Refuse('invalid mountinfo path')
+                    # Only a validated kernel device identity can exclude a mount.
+                    # Cross-device tree entries are independently rejected by snapshot.
+                    if mount_device != device:
+                        continue
+                    mountpoint = fields[4]
+                    for encoded, decoded in (('\\040', ' '), ('\\011', '\t'), ('\\012', '\n'), ('\\134', '\\')):
+                        mountpoint = mountpoint.replace(encoded, decoded)
+                    st = (owner / 'root' / mountpoint.lstrip('/')).stat()
+                    if st.st_dev != device:
+                        raise Refuse('relevant mount device changed')
+                    found.add(identity(st))
+            except (FileNotFoundError, ProcessLookupError):
+                # A vanished process/namespace is a race, not negative mount evidence.
+                # Missing metadata or relevant roots in a live namespace still refuse.
+                if owner.name == 'self' or not gone(owner):
+                    raise
+                continue
+            result.update(found)
+            parsed = True
+            break
+        if not parsed and any(not gone(owner) for owner in group):
+            raise Refuse('empty mountinfo: no full-root mountinfo view')
     return result
 
 
