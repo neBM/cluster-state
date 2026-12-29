@@ -14,7 +14,7 @@ import sys
 import time
 import urllib.request
 
-# Only this fixed root admits nested unlink-only links; never infer from age/order.
+# Both retention roots admit nested unlink-only symlink leaves; never infer from age/order.
 WORKSPACE_ROOT = Path('/var/lib/ci-builds-nocow')
 ROOTS = ((WORKSPACE_ROOT, 7),
          (Path('/var/lib/ci-cache-nocow'), 30))
@@ -141,7 +141,7 @@ def check_entry(st, device, busy, mounted, *, symlink_leaf=False):
         raise Refuse('non-ordinary or cross-device entry')
 
 
-def snapshot(path, device, mounted=frozenset(), busy=frozenset(), *, workspace=False, native_uv=False):
+def snapshot(path, device, mounted=frozenset(), busy=frozenset(), *, links=False, native_uv=False):
     """Stream ordered metadata; retain only directory names on the active DFS path."""
     if native_uv and path != UV_ROOT:
         raise Refuse('wrong UV proof root')
@@ -154,7 +154,7 @@ def snapshot(path, device, mounted=frozenset(), busy=frozenset(), *, workspace=F
     def visit(parent, name, relative):
         nonlocal latest_file, latest_directory, root_id
         st = os.stat(name, dir_fd=parent, follow_symlinks=False)
-        check_entry(st, device, busy, mounted, symlink_leaf=(workspace or native_uv) and relative != Path('.'))
+        check_entry(st, device, busy, mounted, symlink_leaf=(links or native_uv) and relative != Path('.'))
         if relative == Path('.'):
             root_id = identity(st)
         # unlink() changes surviving hardlinks' ctime (even across candidates).
@@ -341,14 +341,14 @@ def usage(root):
     return 100 * (fs.f_blocks - fs.f_bavail) / fs.f_blocks
 
 
-def remove_tree(path, device, busy, mounted, expected_root, *, workspace=False):
+def remove_tree(path, device, busy, mounted, expected_root, *, links=False):
     """FD-relative, no-follow deletion, with only active ancestors retained."""
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     with_fd = os.open(path.parent, flags)
 
     def remove(parent, name, expected=None):
         st = os.stat(name, dir_fd=parent, follow_symlinks=False)
-        check_entry(st, device, busy, mounted, symlink_leaf=workspace and expected is None)
+        check_entry(st, device, busy, mounted, symlink_leaf=links and expected is None)
         if expected is not None and identity(st) != expected:
             raise Refuse('candidate replaced before deletion')
         if stat.S_ISDIR(st.st_mode):
@@ -447,11 +447,13 @@ def qualify_uv():
 
 
 def uv_proof(root, device, mounted, busy):
-    """Fixed cache-only role, no-follow ancestors and streamed link-leaf proof.
+    """Fixed UV cache root, no-follow ancestors and streamed link-leaf proof.
 
-    Link permission is proof-only here; generic remove_tree remains default deny.
-    Native UV is path based: maintained scheduler/claimed-pause writer exclusion,
-    not descriptor-relative deletion or malicious-host-root race resistance.
+    UV owns its cache directory layout; bucket and metadata names are not
+    asserted here. Link permission is proof-only; generic remove_tree remains
+    default deny. Native UV is path based: maintained scheduler/claimed-pause
+    writer exclusion, not descriptor-relative deletion or malicious-host-root
+    race resistance.
     """
     if root != UV_ROOT or root.parent != ROOTS[1][0]:
         raise Refuse('wrong UV cache role')
@@ -470,15 +472,12 @@ def uv_proof(root, device, mounted, busy):
     check_entry(st, device, busy, mounted)
     if not stat.S_ISDIR(st.st_mode):
         raise Refuse('UV root is not an ordinary directory')
-    # Cache generations coexist normally; bucket numbers do not identify producers.
+    # Structural containment only: directories and regular files are UV's to name.
     for path in root.iterdir():
         mode = path.lstat().st_mode
-        if stat.S_ISDIR(mode):
-            if not re.fullmatch(r'(archive|binaries|builds|environments|flat-index|git|interpreter|osv|python|sdists|simple|wheels)-v[0-9]+', path.name):
-                raise Refuse('UV cache-only role not established')
-        elif path.name not in {'.gitignore', '.lock', 'CACHEDIR.TAG'} or not stat.S_ISREG(mode):
-            raise Refuse('UV cache-only role not established')
-    fd = os.open(root / 'CACHEDIR.TAG', os.O_RDONLY | os.O_NOFOLLOW)
+        if not (stat.S_ISDIR(mode) or stat.S_ISREG(mode)):
+            raise Refuse('UV cache root entry is not an ordinary directory or file')
+    fd = os.open(root / 'CACHEDIR.TAG', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode) or os.read(fd, len(CACHE_TAG)) != CACHE_TAG:
             raise Refuse('invalid UV cache marker')
@@ -537,10 +536,7 @@ def retain(roots, *, execute=False, now=None, used=usage, available=free_bytes,
             try:
                 if not stat.S_ISDIR(path.lstat().st_mode):
                     raise Refuse(f'candidate is not an ordinary directory: {path}')
-                if path.name in {'storage', 'docker', 'containerd', 'containers', 'libpod'}:
-                    raise Refuse(f'image/runtime store name: {path}')
-                proof, latest = snapshot(path, st.st_dev, mounted, busy,
-                                         workspace=root == WORKSPACE_ROOT)
+                proof, latest = snapshot(path, st.st_dev, mounted, busy, links=True)
             except Refuse as error:
                 print(f'PROTECTED {error}', flush=True)
                 continue
@@ -558,15 +554,13 @@ def retain(roots, *, execute=False, now=None, used=usage, available=free_bytes,
                 raise Refuse('retention root filesystem changed')
             mounted, busy = mounts(), opened()
             try:
-                current, _ = snapshot(path, device, mounted, busy,
-                                      workspace=root == WORKSPACE_ROOT)
+                current, _ = snapshot(path, device, mounted, busy, links=True)
             except Refuse as error:
                 raise Refuse(f'candidate changed/open/mounted: {path}: {error}') from error
             if current != proof:
                 raise Refuse(f'candidate changed/open/mounted: {path}')
             gate()  # Metadata scanning may take time: recheck admission at unlink boundary.
-            remove_tree(path, device, busy, mounted, current[1],
-                        workspace=root == WORKSPACE_ROOT)
+            remove_tree(path, device, busy, mounted, current[1], links=True)
 
     remaining = []
     for candidate in safe:
