@@ -266,13 +266,14 @@ and legacy container store, not the new Pod-owned graphroot:
 Retention removes idle direct-child workspace directories after **7 days** and
 regenerable direct-child cache namespaces after **30 days**. Age is the newest
 descendant **regular file mtime**, not the namespace/parent directory mtime.
-Nested workspace symlinks also contribute their own newest mtime/ctime, never
-their target's age; empty directory trees use their newest directory mtime
+Nested symlink leaves in either root also contribute their own newest mtime/ctime,
+never their target's age; empty directory trees use their newest directory mtime
 conservatively. At
 **67% or more filesystem usage**, the capacity backstop removes idle workspaces
 first, then oldest cache namespaces, until usage is **65% or less**. Usage is
 checked after age cleanup. Both root directories and their ownership remain
-intact. Unexpected non-directory entries and runtime-store names are protected.
+intact. Root/candidate symlinks and special entries protect their candidate;
+names are not exempted by category.
 
 The earlier trigger and hourly cadence proactively preserve headroom, but cadence
 alone does not guarantee a reserve: active consumers and safety guards can prevent
@@ -331,15 +332,15 @@ volume/copy behavior; do not extend the exemption to an unknown node by default.
 Read-only hostPath `/proc` at `/host/proc` replaces the former hostPID view for
 host FD/cwd/mount inspection by **device/inode**, so
 bind-mount/path aliases do not hide local consumers. Root and direct-child
-candidate symlinks, all symlinks inside cache namespaces, special entries,
+candidate symlinks, special entries,
 cross-filesystem trees, and descendant mounts (including same-device bind
 mounts across visible process mount namespaces) protect the entire candidate.
-Only nested symlinks inside workspace directories are unlink-only leaves:
+Nested symlinks in either retention root are unlink-only leaves:
 absolute, relative, dangling, cyclic, file and directory links are never followed
 or opened, and their targets are never deleted. Their own identity and metadata
-participate in the pre-deletion proof and leaf-change checks. Generic deletion still denies cache links. The fixed `uv` child is always excluded
-from Python age and pressure deletion, even without links. Bun, Cargo, installed
-tools and managed Python are protected, not newly reclaimable classes.
+participate in the pre-deletion proof and leaf-change checks. The fixed `uv` child
+is always excluded from Python age and pressure deletion. Bun, Cargo, installed
+tools and managed Python are reclaimed like any other cache entry, not pinned.
 Unreadable process/mount metadata, malformed mount records, and inaccessible
 mount roots on the cleanup filesystem fail closed. Mount roots are skipped before
 resolution only when validated kernel device identities prove they belong to a
@@ -354,16 +355,13 @@ Only if ordinary retention triggered at 67% and still cannot reach 65%, the work
 may run **one** `/usr/local/bin/uv --no-config --offline --no-python-downloads cache clean
 --cache-dir /var/lib/ci-cache-nocow/uv`, never `--force`, prune/retry, or Python
 fallback. The Runner mapping `UV_CACHE_DIR=/ci-cache/uv` must still resolve to this
-exact host child. Cache-only custody, ordinary no-follow ancestry, same device,
-validated CACHEDIR.TAG, cache-generation-only top-level names, complete mount/open
-guards and an unchanged streamed metadata fingerprint are required. UV proof alone
-admits link leaves without following targets; it grants no generic deletion rights.
-The qualified UV 0.11.26 cache buckets are archive, binaries, builds, environments,
-flat-index, git, interpreter, osv, python, sdists, simple and wheels, each with a
-`-vN` generation suffix (coexisting generations allowed). `python-vN` caches Python
-downloads and `binaries-vN` caches tool downloads: neither admits installed managed
-Python or tools. Plain `python`/`tools`, unknown buckets, root links and specials
-remain refused; protected sibling namespaces are unchanged.
+exact host child. UV root custody, ordinary no-follow ancestry, same device,
+validated CACHEDIR.TAG, structural top-level entries (directories and regular
+files only; root links and specials refused), complete mount/open guards and an
+unchanged streamed metadata fingerprint are required. UV owns its cache bucket
+and metadata names; the exact UV layout is not asserted, so new bucket
+generations or metadata files are not refused. UV proof alone admits link leaves
+without following targets; it grants no generic deletion rights.
 The binary SHA/version are checked against the qualified executor. The subprocess
 uses a minimal explicit environment, neutral cwd and closed stdin, inherited logs,
 a 330-second wait and bounded kill/reap on failure. UV's default native locks remain.
@@ -383,7 +381,7 @@ capability, runtime mount or sidecar is added. This is path-based native deletio
 under maintained scheduler/claimed-pause writer exclusion, not descriptor-relative
 UV removal or malicious-host-root race resistance. Actual host-proc visibility,
 PID-namespace retirement and default-lock behavior in this exact image require
-native release qualification. Before activation also verify effective cache-only
+native release qualification. Before activation also verify effective UV root
 custody/overrides, external cache-symlink dependents, root recreation ownership and
 SELinux, and the unchanged pause/drain/restoration gates. The administrator token
 remains revoked/absent until the release owner completes those checks.

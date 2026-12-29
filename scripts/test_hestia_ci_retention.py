@@ -169,40 +169,41 @@ class RetentionTests(RetentionFixture):
             r.remove_tree(generic, device, set(), set(), r.identity(generic.stat()))
         (generic / 'link').unlink()
         generic.rmdir()
-        # A backdated link mtime cannot hide a recent link creation/change.
+        # Symlink leaves are unlinked without following in either root.
         self.now = link.lstat().st_ctime + r.DAY
         old = self.now - 8 * r.DAY
         os.utime(path / 'nested/data', (old, old))
         os.utime(link, (old, old), follow_symlinks=False)
-        _, latest = r.snapshot(path, device, workspace=True)
+        _, latest = r.snapshot(path, device, links=True)
         self.assertEqual(latest, link.lstat().st_ctime)
         self.run_retention(execute=True)
         self.assertTrue(link.is_symlink())
 
-    def test_workspace_root_candidate_and_cache_links_remain_protected(self):
+    def test_root_and_candidate_links_stay_protected_and_cache_link_leaf_is_unlinked(self):
         outside = self.base / 'outside'
         outside.mkdir()
+        sentinel = outside / 'sentinel'
+        sentinel.write_text('preserve')
         alias = self.base / 'root-alias'
         alias.symlink_to(self.builds, target_is_directory=True)
         with self.assertRaises(r.Refuse):
             r.retain(((alias, 7),), opened=set, mounts=set)
         candidate_alias = self.builds / 'alias'
         candidate_alias.symlink_to(outside, target_is_directory=True)
-        for workspace in (False, True):
-            with self.subTest(workspace=workspace), self.assertRaises(r.Refuse):
-                r.snapshot(candidate_alias, self.builds.stat().st_dev, workspace=workspace)
-            with self.subTest(workspace=workspace), self.assertRaises(r.Refuse):
+        for links in (False, True):
+            with self.subTest(links=links), self.assertRaises(r.Refuse):
+                r.snapshot(candidate_alias, self.builds.stat().st_dev, links=links)
+            with self.subTest(links=links), self.assertRaises(r.Refuse):
                 r.remove_tree(candidate_alias, self.builds.stat().st_dev, set(), set(),
-                              r.identity(candidate_alias.lstat()), workspace=workspace)
+                              r.identity(candidate_alias.lstat()), links=links)
         cached = self.candidate(self.cache, 'cache-link', 40)
         (cached / 'nested/link').symlink_to(outside)
-        # Permission follows the fixed workspace identity, not age or input order.
         self.roots = ((self.cache, 7), (self.builds, 30))
         output = self.run_retention(execute=True)
-        self.assertIn('PROTECTED', output)
-        self.assertTrue(cached.exists())
+        self.assertIn('PROTECTED', output)  # candidate alias remains protected
+        self.assertFalse(cached.exists())
         self.assertTrue(candidate_alias.is_symlink())
-        self.assertTrue(outside.is_dir())
+        self.assertEqual(sentinel.read_text(), 'preserve')
 
     def test_workspace_link_changes_between_proofs_refuse(self):
         for change in ('retarget', 'replace-directory', 'replace-candidate'):
@@ -256,7 +257,7 @@ class RetentionTests(RetentionFixture):
                             self.run_retention(execute=True, **{evidence: scan})
                     self.assertTrue(link.is_symlink())
         with self.assertRaises(r.Refuse):
-            r.snapshot(path, path.stat().st_dev ^ 1, workspace=True)
+            r.snapshot(path, path.stat().st_dev ^ 1, links=True)
         original_stat = r.os.stat
         def other_device(name, *args, **kwargs):
             st = original_stat(name, *args, **kwargs)
@@ -289,7 +290,7 @@ class RetentionTests(RetentionFixture):
                 path = self.candidate(self.builds, race + '-workspace', 8)
                 link = path / 'nested/link'
                 link.symlink_to(outside)
-                proof, _ = r.snapshot(path, path.stat().st_dev, workspace=True)
+                proof, _ = r.snapshot(path, path.stat().st_dev, links=True)
                 original = r.os.stat
                 changed = False
                 def metadata(name, *args, **kwargs):
@@ -305,14 +306,16 @@ class RetentionTests(RetentionFixture):
                             (path / 'nested').symlink_to(outside)
                     return st
                 with patch.object(r.os, 'stat', metadata), self.assertRaises((r.Refuse, OSError)):
-                    r.remove_tree(path, path.stat().st_dev, set(), set(), proof[1], workspace=True)
+                    r.remove_tree(path, path.stat().st_dev, set(), set(), proof[1], links=True)
                 self.assertTrue(changed)
                 self.assertTrue(path.exists())
                 self.assertEqual(sentinel.read_text(), 'preserve')
 
-    def test_symlink_and_image_store_rejected_without_following(self):
+    def test_cache_symlink_leaves_unlinked_without_following_and_store_names_reclaimed(self):
         outside = self.base / 'outside'
         outside.mkdir()
+        sentinel = outside / 'sentinel'
+        sentinel.write_text('preserve')
         target = self.candidate(self.cache, 'unsafe', 40)
         (target / 'link').symlink_to(outside, target_is_directory=True)
         (self.cache / 'alias').symlink_to(outside, target_is_directory=True)
@@ -320,9 +323,10 @@ class RetentionTests(RetentionFixture):
         safe = self.candidate(self.cache, 'safe', 40)
         output = self.run_retention(execute=True)
         self.assertIn('PROTECTED', output)
-        self.assertTrue(outside.exists())
-        self.assertTrue(target.exists())
-        self.assertTrue(store.exists())
+        self.assertEqual(sentinel.read_text(), 'preserve')
+        self.assertFalse(target.exists())
+        self.assertTrue((self.cache / 'alias').is_symlink())
+        self.assertFalse(store.exists())
         self.assertFalse(safe.exists())
 
     def test_cross_device_and_same_device_mount_rejected(self):
@@ -772,27 +776,23 @@ class UVTests(RetentionFixture):
             (root / 'archive-v0/link').symlink_to(self.base / 'outside')
         return root
 
-    def test_vendor_cache_buckets_and_retained_tool_directories(self):
+    def test_uv_owns_cache_layout_names_and_symlinks_are_structural(self):
         root = self.uv()
-        buckets = ('archive-v0', 'builds-v0', 'environments-v2', 'interpreter-v4',
+        buckets = ('files-v0', 'archive-v0', 'builds-v0', 'environments-v2', 'interpreter-v4',
                    'sdists-v9', 'simple-v21', 'wheels-v6', 'python-v0', 'binaries-v0',
-                   'osv-v0', 'flat-index-v2', 'git-v0', 'wheels-v5')
+                   'osv-v0', 'flat-index-v2', 'git-v0', 'wheels-v5', 'tools', 'tools-v0',
+                   'unknown-v0')
         with patch.object(r, 'UV_ROOT', root), patch.object(r, 'ROOTS', self.roots):
             for bucket in buckets:
                 (root / bucket).mkdir(exist_ok=True)
+            (root / 'future-metadata').write_bytes(b'uv owned')
             self.assertTrue(r.uv_proof(root, root.stat().st_dev, set(), set()))
-            for name in ('tools', 'python', 'bun', 'cargo', 'unknown-v0', 'tools-v0'):
-                with self.subTest(name=name):
-                    (root / name).mkdir()
-                    with self.assertRaisesRegex(r.Refuse, 'cache-only role'):
-                        r.uv_proof(root, root.stat().st_dev, set(), set())
-                    (root / name).rmdir()
             (root / 'git-v1').symlink_to(root / 'git-v0')
-            with self.assertRaisesRegex(r.Refuse, 'cache-only role'):
+            with self.assertRaisesRegex(r.Refuse, 'ordinary'):
                 r.uv_proof(root, root.stat().st_dev, set(), set())
             (root / 'git-v1').unlink()
             os.mkfifo(root / 'python-v1')
-            with self.assertRaisesRegex(r.Refuse, 'cache-only role'):
+            with self.assertRaisesRegex(r.Refuse, 'ordinary'):
                 r.uv_proof(root, root.stat().st_dev, set(), set())
 
     def test_uv_exclusion_age_pressure_and_skip_cases(self):
@@ -869,27 +869,27 @@ class UVTests(RetentionFixture):
                 raise r.Refuse('stale claim')
             with self.assertRaisesRegex(r.Refuse, 'stale claim'):
                 self.run_retention(execute=True, used=lambda _: 80, gate=denied_gate)
-        for mutation in ('marker', 'tool', 'replacement', 'root-link'):
+        for mutation in ('marker', 'replacement', 'root-link'):
             with self.subTest(mutation=mutation), patch.object(r, 'owned_uv', self.fail):
                 if mutation == 'marker':
                     (root / 'CACHEDIR.TAG').write_text('invalid')
-                elif mutation == 'tool':
-                    (root / 'CACHEDIR.TAG').write_bytes(r.CACHE_TAG)
-                    (root / 'tools').mkdir()
-                elif mutation == 'replacement':
-                    (root / 'tools').rmdir()
-                else:
-                    root.rename(self.cache / 'saved')
-                    root.symlink_to(self.cache / 'saved')
+                elif mutation == 'root-link':
+                    root.rename(self.base / 'saved-uv')
+                    root.symlink_to(self.base / 'saved-uv')
                 def qualify():
-                    root.rename(self.cache / 'replaced')
+                    root.rename(self.base / 'replaced-uv')
                     root.mkdir()
                 with patch.object(r, 'qualify_uv', qualify if mutation == 'replacement' else self.fail):
                     with self.assertRaises((r.Refuse, OSError)):
                         self.run_retention(execute=True, used=lambda _: 80)
-                if mutation == 'replacement':
+                if mutation == 'marker':
+                    (root / 'CACHEDIR.TAG').write_bytes(r.CACHE_TAG)
+                elif mutation == 'replacement':
                     root.rmdir()
-                    (self.cache / 'replaced').rename(root)
+                    (self.base / 'replaced-uv').rename(root)
+                elif mutation == 'root-link':
+                    root.unlink()
+                    (self.base / 'saved-uv').rename(root)
         with self.assertRaisesRegex(r.Refuse, 'wrong UV'):
             r.uv_proof(root, root.lstat().st_dev, set(), set())
 
