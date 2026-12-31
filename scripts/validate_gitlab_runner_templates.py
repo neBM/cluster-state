@@ -136,8 +136,8 @@ def validate_pool_contract(configs, manager_requests, fixture):
     if set(configs) != {"architecture"} or set(manager_requests) != {"architecture"}:
         return ["exactly one architecture-aware manager is required"]
     config = configs["architecture"]
-    if config["concurrent"] != 3:
-        errors.append("global acquisition bound must equal 3")
+    if config["concurrent"] != 4:
+        errors.append("global acquisition bound must equal 4")
     if [r["name"] for r in config["runners"]] != ["k8s-amd64", "k8s-arm64"]:
         return errors + ["exactly two native architecture registrations are required"]
     overhead = sum(cpu_millicores(r["cpu"]) for r in manager_requests.values())
@@ -175,7 +175,7 @@ def validate_pool_contract(configs, manager_requests, fixture):
         slots = sum(cpu >= required_cpu and memory >= required_memory
                     for _, cpu, memory in zip(pool["nodes"], pool["headroom_cpu_m"],
                                               pool["headroom_memory_mi"], strict=True))
-        expected_slots = {"amd64": 1, "arm64": 2}[arch]
+        expected_slots = {"amd64": 1, "arm64": 3}[arch]
         if pool["slots"] != expected_slots:
             errors.append(f"{arch}: fixture topology must match configured slots")
         if runner["limit"] != expected_slots:

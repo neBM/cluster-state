@@ -44,9 +44,10 @@ scripts/                      # Validation and operational helpers
 
 | Node | IP | Architecture | Role |
 |------|-----|--------------|------|
-| Hestia | 192.168.1.5 | amd64 | Primary node, NVIDIA GPU, local-path workloads |
-| Heracles | 192.168.1.6 | arm64 | Worker node, SeaweedFS volume server |
-| Nyx | 192.168.1.7 | arm64 | Worker node, SeaweedFS volume server |
+| Hestia | 192.168.1.5 | amd64 | Control-plane/etcd member, NVIDIA GPU, local-path workloads |
+| Heracles | 192.168.1.6 | arm64 | Control-plane/etcd member, SeaweedFS volume server |
+| Nyx | 192.168.1.7 | arm64 | Worker node (no etcd vote), SeaweedFS volume server |
+| Hades | 192.168.1.8 | arm64 | Control-plane/etcd member, SeaweedFS volume server |
 
 ### Storage Paths (on Hestia)
 

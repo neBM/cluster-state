@@ -445,7 +445,7 @@ def ci_drained(snapshot, self_uid=None):
             if pod['metadata'].get('deletionTimestamp') or phase not in {'Running', 'Pending', 'Succeeded', 'Failed'}:
                 return False
             # Same positive node-local hostPath exemption as cache-retention pod_gate.
-            if phase in {'Running', 'Pending'} and pod['spec'].get('nodeName') not in {'heracles', 'nyx'}:
+            if phase in {'Running', 'Pending'} and pod['spec'].get('nodeName') not in {'heracles', 'nyx', 'hades'}:
                 return False
     return True
 

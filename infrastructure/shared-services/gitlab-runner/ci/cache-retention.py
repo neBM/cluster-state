@@ -60,7 +60,7 @@ def pod_gate(payload, self_uid):
                 raise Refuse(f'terminating or unknown-phase CI Pod: {name}')
             # Current CI hostPaths are node-local; Kubedock copies do not share them.
             # Only positively assigned, known remote nodes qualify for exemption.
-            if phase in {'Running', 'Pending'} and node not in {'heracles', 'nyx'}:
+            if phase in {'Running', 'Pending'} and node not in {'heracles', 'nyx', 'hades'}:
                 raise Refuse(f'active CI Pod: {name} ({phase})')
     if not seen:
         raise Refuse('maintenance Pod absent')

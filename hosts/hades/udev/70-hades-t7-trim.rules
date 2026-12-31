@@ -1,0 +1,3 @@
+# Hades Samsung T7: LBPME=0 hides its verified UNMAP support.
+# Exact USB identity confines this override to the qualified physical drive.
+ACTION=="add|change", SUBSYSTEM=="scsi_disk", ATTRS{idVendor}=="04e8", ATTRS{idProduct}=="4001", ATTRS{serial}=="S7MENM0L904779V", ATTR{provisioning_mode}="unmap"

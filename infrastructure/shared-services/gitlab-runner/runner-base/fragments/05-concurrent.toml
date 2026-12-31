@@ -1,2 +1,2 @@
 # The production generator enforces this single-manager bound across both pools.
-concurrent = 3
+concurrent = 4

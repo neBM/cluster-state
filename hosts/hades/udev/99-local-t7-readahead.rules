@@ -1,0 +1,4 @@
+# Bound to the tested Samsung T7, not its changeable /dev/sdX name.
+# Avoid journal mmap read amplification under the collector's memory limit.
+# Qualified runtime value: 128 KiB. No write-cache, fsync or WBT changes.
+ACTION=="add|change", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", ENV{ID_USB_VENDOR_ID}=="04e8", ENV{ID_USB_MODEL_ID}=="4001", ENV{ID_USB_SERIAL_SHORT}=="S7MENM0L904779V", ATTR{queue/read_ahead_kb}="128"

@@ -2,7 +2,7 @@
 
 ## Accepted kernel
 
-Heracles and Nyx use the official Ubuntu Raspberry Pi kernel
+Heracles, Nyx and Hades use the official Ubuntu Raspberry Pi kernel
 `6.14.0-1019-raspi`, package version `6.14.0-1019.19`. This is a deliberately
 accepted EOL kernel exception for the unresolved RP1/macb Ethernet fault. The
 userspace release does not select the approved kernel. A new root filesystem,
