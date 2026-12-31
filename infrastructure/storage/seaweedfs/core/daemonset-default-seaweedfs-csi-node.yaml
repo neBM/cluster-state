@@ -34,6 +34,8 @@ spec:
         - --nodeid=$(NODE_ID)
         - --driverName=seaweedfs-csi-driver
         - --mountEndpoint=$(MOUNT_ENDPOINT)
+        - --kubeletPluginsDir=/var/lib/kubelet/plugins
+        - --mountStateDir=/csi/mount-state
         - --cacheDir=/var/cache/seaweedfs
         - --cacheMetaTtlSec=0
         - --components=node
@@ -168,6 +170,7 @@ spec:
       enableServiceLinks: true
       restartPolicy: Always
       schedulerName: default-scheduler
+      hostPID: true
       securityContext: {}
       serviceAccount: seaweedfs-csi
       serviceAccountName: seaweedfs-csi
