@@ -188,8 +188,12 @@ no Secret API permissions are granted. Token rotation must update the declared
 expiry bound before expiry.
 
 `Hestia CI Maintenance Recovery Unhealthy` is a **warning**, routed by the existing
-notify-only policy. It detects retained failed controller/worker Jobs and missing
-or stale independent successful runs (180 seconds), including credential/API errors.
+notify-only policy (delivered directly to Matrix, no agent run). It detects a
+latest-failed controller/worker Job attempt, or missing or stale independent
+successful runs (180 seconds), including credential/API errors. A later
+successful Job of the same owner CronJob supersedes older retained failures, so
+stale failed Jobs cannot latch the alert; delete retained terminal Jobs only as
+cleanup, never as the condition for clearing it.
 The in-state heartbeat refuses new pauses after150 seconds. At45 minutes an
 unclosed operation latches ALERT; ALERT refuses new cleanup/pauses and recovery
 Jobs fail visibly. An HTTP PUT timeout or crash with an unacknowledged durable

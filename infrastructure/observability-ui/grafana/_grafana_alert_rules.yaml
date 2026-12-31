@@ -1235,10 +1235,37 @@ groups:
                 datasource:
                   type: prometheus
                   uid: prometheus
+                # A retained failed Job only latches the alert until a later successful
+                # Job of the same owner CronJob starts; stale retained failures are ignored.
                 expr: >-
-                  ((sum(max by(namespace, job_name) (kube_job_status_failed{job="kubernetes-service-endpoints",namespace=~"ci|ci-maintenance|ci-maintenance-worker"})
-                    * on(namespace, job_name) group_left(owner_name)
-                    max by(namespace, job_name, owner_name) (kube_job_owner{job="kubernetes-service-endpoints",namespace=~"ci|ci-maintenance|ci-maintenance-worker",owner_kind="CronJob",owner_is_controller="true",owner_name=~"hestia-ci-maintenance-(admission|recovery)|hestia-ci-cache-retention"})) or vector(0)) > bool 0)
+                  (
+                    (
+                      count(
+                        max by(namespace, owner_name) (
+                          (kube_job_status_start_time{job="kubernetes-service-endpoints",namespace=~"ci|ci-maintenance|ci-maintenance-worker"}
+                            * on(namespace, job_name) group_left(owner_name)
+                            max by(namespace, job_name, owner_name) (kube_job_owner{job="kubernetes-service-endpoints",namespace=~"ci|ci-maintenance|ci-maintenance-worker",owner_kind="CronJob",owner_is_controller="true",owner_name=~"hestia-ci-maintenance-(admission|recovery)|hestia-ci-cache-retention"}))
+                          and on(namespace, job_name) (kube_job_failed{job="kubernetes-service-endpoints",namespace=~"ci|ci-maintenance|ci-maintenance-worker",condition="true"} == 1)
+                        )
+                        unless on(namespace, owner_name)
+                        (
+                          max by(namespace, owner_name) (
+                            (kube_job_status_start_time{job="kubernetes-service-endpoints",namespace=~"ci|ci-maintenance|ci-maintenance-worker"}
+                              * on(namespace, job_name) group_left(owner_name)
+                              max by(namespace, job_name, owner_name) (kube_job_owner{job="kubernetes-service-endpoints",namespace=~"ci|ci-maintenance|ci-maintenance-worker",owner_kind="CronJob",owner_is_controller="true",owner_name=~"hestia-ci-maintenance-(admission|recovery)|hestia-ci-cache-retention"}))
+                            and on(namespace, job_name) (kube_job_complete{job="kubernetes-service-endpoints",namespace=~"ci|ci-maintenance|ci-maintenance-worker",condition="true"} == 1)
+                          )
+                          >= on(namespace, owner_name)
+                          max by(namespace, owner_name) (
+                            (kube_job_status_start_time{job="kubernetes-service-endpoints",namespace=~"ci|ci-maintenance|ci-maintenance-worker"}
+                              * on(namespace, job_name) group_left(owner_name)
+                              max by(namespace, job_name, owner_name) (kube_job_owner{job="kubernetes-service-endpoints",namespace=~"ci|ci-maintenance|ci-maintenance-worker",owner_kind="CronJob",owner_is_controller="true",owner_name=~"hestia-ci-maintenance-(admission|recovery)|hestia-ci-cache-retention"}))
+                            and on(namespace, job_name) (kube_job_failed{job="kubernetes-service-endpoints",namespace=~"ci|ci-maintenance|ci-maintenance-worker",condition="true"} == 1)
+                          )
+                        )
+                      ) or vector(0)
+                    ) > bool 0
+                  )
                   +
                   (((time() - max(kube_cronjob_status_last_successful_time{job="kubernetes-service-endpoints",namespace="ci-maintenance",cronjob="hestia-ci-maintenance-recovery"})) or vector(1000000)) > bool 180)
                 instant: true
@@ -1264,7 +1291,7 @@ groups:
           execErrState: Alerting
           for: 1m
           annotations:
-            description: CI maintenance has a retained failed Job or independent recovery has no successful run within 180 seconds. Inspect ci-maintenance/hestia-ci-maintenance-state and exact owner Pod generations. ALERT or uncertain HTTP writes require operator reconciliation; never clear state, cancel accepted jobs, restart the manager or unpause while an effect-capable holder may still run. Failed cleanup and successful restoration are separate outcomes. Warning uses the existing notify-only route, not automated remediation.
+            description: CI maintenance's latest Job attempt for hestia-ci-maintenance-(admission|recovery) or hestia-ci-cache-retention failed, or independent recovery has no successful run within 180 seconds. A later successful Job of the same owner CronJob supersedes any older retained failure, so stale failed Jobs cannot latch this alert. Inspect ci-maintenance/hestia-ci-maintenance-state and exact owner Pod generations. ALERT or uncertain HTTP writes require operator reconciliation; never clear state, cancel accepted jobs, restart the manager or unpause while an effect-capable holder may still run. Failed cleanup and successful restoration are separate outcomes. Warning uses the existing notify-only route, not automated remediation.
             summary: Runner2 maintenance needs operator attention
           labels:
             severity: warning
