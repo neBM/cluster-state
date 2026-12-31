@@ -531,11 +531,19 @@ def test_maintenance_warning(module: ModuleType) -> None:
     print('PASS maintenance warning contract and mutations')
     query = rule['data'][0]['model']
     original = query['expr']
-    query['expr'] = original.replace('ci|ci-maintenance|ci-maintenance-worker', 'ci|ci-maintenance')
-    checks = module.Checks()
-    module.validate_maintenance_alert(document, checks)
-    if not checks.errors:
-        raise AssertionError('maintenance worker namespace omission accepted')
+    for mutated, label in (
+        (original.replace('ci|ci-maintenance|ci-maintenance-worker', 'ci|ci-maintenance'),
+         'maintenance worker namespace omission accepted'),
+        (original.replace('kube_job_failed', 'kube_job_status_failed'),
+         'maintenance latch regression (retained failure count) accepted'),
+        (original.replace('unless on(namespace, owner_name)', 'unless on(namespace)'),
+         'maintenance per-owner suppression widening accepted'),
+    ):
+        query['expr'] = mutated
+        checks = module.Checks()
+        module.validate_maintenance_alert(document, checks)
+        if not checks.errors:
+            raise AssertionError(label)
     query['expr'] = original
 
 

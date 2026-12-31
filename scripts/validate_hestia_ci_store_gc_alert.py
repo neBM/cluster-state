@@ -392,14 +392,18 @@ def validate_maintenance_alert(document: dict[str, Any], checks: Checks) -> None
     if len(data) != 2:
         return
     expression = normalized(data[0].get('model', {}).get('expr'))
-    checks.equal(expression.count('namespace=~"ci|ci-maintenance|ci-maintenance-worker"'), 2,
+    checks.equal(expression.count('namespace=~"ci|ci-maintenance|ci-maintenance-worker"'), 9,
                  'maintenance worker and controller namespace coverage')
-    for required in ('max by(namespace, job_name) (kube_job_status_failed',
+    for required in ('kube_job_status_start_time',
                      'max by(namespace, job_name, owner_name) (kube_job_owner',
                      'owner_is_controller="true"', 'job="kubernetes-service-endpoints"',
+                     'kube_job_failed', 'kube_job_complete',
+                     'unless on(namespace, owner_name)', '>= on(namespace, owner_name)',
                      'kube_cronjob_status_last_successful_time', 'namespace="ci-maintenance"',
                      'cronjob="hestia-ci-maintenance-recovery"', 'or vector(1000000)', '> bool 180'):
         checks.true(required in expression, 'maintenance warning missing ' + required)
+    checks.true('kube_job_status_failed' not in expression,
+                'maintenance warning must decide from the latest attempt, not retained failure counts')
     checks.equal(data[1].get('model', {}).get('conditions'),
                  [{'evaluator': {'params': [0], 'type': 'gt'}}], 'maintenance warning threshold')
 
