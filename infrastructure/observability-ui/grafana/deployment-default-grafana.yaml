@@ -186,11 +186,10 @@ spec:
           name: dashboards-provider
           readOnly: true
           subPath: provider.yaml
-        - mountPath: /etc/grafana/dashboards/otel-collector-15983.json
+        - mountPath: /etc/grafana/dashboards
           mountPropagation: None
           name: dashboards
           readOnly: true
-          subPath: otel-collector-15983.json
       dnsPolicy: ClusterFirst
       enableServiceLinks: true
       restartPolicy: Always

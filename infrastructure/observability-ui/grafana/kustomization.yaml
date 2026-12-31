@@ -24,6 +24,8 @@ configMapGenerator:
 - name: grafana-dashboards
   files:
   - otel-collector-15983.json=files/dashboards/otel-collector-15983.json
+  - openrouter-ops.json=files/dashboards/openrouter-ops.json
+  - openrouter-wall.json=files/dashboards/openrouter-wall.json
 
 images:
 - name: "grafana/grafana"
