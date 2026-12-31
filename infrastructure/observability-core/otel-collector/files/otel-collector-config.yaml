@@ -17,8 +17,14 @@ processors:
     check_interval: 5s
     limit_mib: 300
     spike_limit_mib: 64
-  deltatocumulative:
-  batch:
+  delta_to_cumulative:
+  queue_batch:
+    queue_size: 100
+    batch:
+      enabled: true
+      sizer: items
+      min_size: 8192
+      flush_timeout: 200ms
   filter/drop_traces:
     error_mode: ignore
     traces:
@@ -26,9 +32,9 @@ processors:
       - 'span.end_time_unix_nano > 0'
 
 exporters:
-  # OpenRouter OTLP metrics use delta temporality; deltatocumulative keeps them
-  # cumulative for VictoriaMetrics' Prometheus remote-write endpoint.
-  prometheusremotewrite:
+  # OpenRouter OTLP metrics use delta temporality; delta_to_cumulative keeps
+  # them cumulative for VictoriaMetrics' Prometheus remote-write endpoint.
+  prometheus_remote_write:
     endpoint: http://victoriametrics.default.svc.cluster.local:8428/api/v1/write
   # Traces are accepted so OpenRouter delivers each generation's metrics; no
   # trace store is deployed yet, so the trace pipeline discards spans on receipt.
@@ -61,7 +67,7 @@ service:
       - otlp
       processors:
       - memory_limiter
-      - deltatocumulative
-      - batch
+      - delta_to_cumulative
+      - queue_batch
       exporters:
-      - prometheusremotewrite
+      - prometheus_remote_write
