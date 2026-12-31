@@ -3,6 +3,7 @@ kind: Kustomization
 resources:
 - alloy
 - loki
+- otel-collector
 - victoriametrics
 - node-exporter
 - kube-state-metrics

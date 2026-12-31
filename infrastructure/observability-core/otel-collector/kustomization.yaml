@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: default
+resources:
+- deployment-default-otel-collector.yaml
+- ingressroute-default-otel-collector.yaml
+- service-default-otel-collector.yaml
+
+configMapGenerator:
+- name: otel-collector-config
+  files:
+  - config.yaml=files/otel-collector-config.yaml
+
+images:
+- name: "otel/opentelemetry-collector-contrib"
+  newTag: "0.167.0@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0"

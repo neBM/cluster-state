@@ -1,0 +1,21 @@
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  labels:
+    app.kubernetes.io/component: monitoring
+    app.kubernetes.io/instance: otel-collector
+    app.kubernetes.io/name: otel-collector
+  name: otel-collector
+  namespace: default
+spec:
+  entryPoints:
+  - websecure
+  routes:
+  - kind: Rule
+    match: Host(`otlp.brmartin.co.uk`)
+    middlewares: []
+    services:
+    - name: otel-collector
+      port: otlp-http
+  tls:
+    secretName: wildcard-brmartin-tls

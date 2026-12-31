@@ -181,6 +181,16 @@ spec:
           name: alerting
           readOnly: true
           subPath: rules.yaml
+        - mountPath: /etc/grafana/provisioning/dashboards/provider.yaml
+          mountPropagation: None
+          name: dashboards-provider
+          readOnly: true
+          subPath: provider.yaml
+        - mountPath: /etc/grafana/dashboards/otel-collector-15983.json
+          mountPropagation: None
+          name: dashboards
+          readOnly: true
+          subPath: otel-collector-15983.json
       dnsPolicy: ClusterFirst
       enableServiceLinks: true
       restartPolicy: Always
@@ -202,3 +212,13 @@ spec:
           name: grafana-alerting
           optional: false
         name: alerting
+      - configMap:
+          defaultMode: 420
+          name: grafana-dashboards-provider
+          optional: false
+        name: dashboards-provider
+      - configMap:
+          defaultMode: 420
+          name: grafana-dashboards
+          optional: false
+        name: dashboards
