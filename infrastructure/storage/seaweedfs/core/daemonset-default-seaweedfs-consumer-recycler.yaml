@@ -29,8 +29,6 @@ spec:
       - args:
         - --metrics-bind-address=:9090
         - --health-probe-bind-address=:9808
-        - --proc-root=/host/proc
-        - --stat-path=/usr/bin/stat
         - --mount-endpoint=unix:///var/lib/seaweedfs-mount/seaweedfs-mount.sock
         env:
         - name: NODE_NAME

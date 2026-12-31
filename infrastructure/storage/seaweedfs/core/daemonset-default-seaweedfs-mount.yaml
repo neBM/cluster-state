@@ -33,31 +33,7 @@ spec:
           value: 1800MiB
         image: registry.brmartin.co.uk/ben/seaweedfs-mount
         imagePullPolicy: IfNotPresent
-        livenessProbe:
-          failureThreshold: 3
-          httpGet:
-            path: /healthz
-            port: healthz
-            scheme: HTTP
-          initialDelaySeconds: 15
-          periodSeconds: 30
-          successThreshold: 1
-          timeoutSeconds: 1
         name: seaweedfs-mount
-        ports:
-        - containerPort: 9807
-          name: healthz
-          protocol: TCP
-        readinessProbe:
-          failureThreshold: 3
-          httpGet:
-            path: /readyz
-            port: healthz
-            scheme: HTTP
-          initialDelaySeconds: 5
-          periodSeconds: 5
-          successThreshold: 1
-          timeoutSeconds: 1
         resources:
           limits:
             cpu: "2"
@@ -125,10 +101,4 @@ spec:
           type: ''
         name: dev
   updateStrategy:
-    rollingUpdate:
-      # The mount process owns a per-node Unix socket and live FUSE state.
-      # Surge pods can fail takeover while workloads hold file handles, so
-      # replace one node at a time instead of running old+new side-by-side.
-      maxSurge: 0
-      maxUnavailable: 1
-    type: RollingUpdate
+    type: OnDelete
