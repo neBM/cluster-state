@@ -29,11 +29,40 @@ Flux. This directory is the source of truth for how it is deployed.
   sogo, iris, hindsight, pgadmin, n8n, athenaeum, maybe, volts — and SeaweedFS
   filer metadata (`seaweedfs-filer-postgres` secret). PostgreSQL down = cluster
   storage down.
-- `max_connections` is **150**, set in `postgresql.auto.conf` (the stock
-  `postgresql.conf` still carries the default 100). This is not declared in
-  `docker-compose.yml`; move it there on the next planned container recreate so
-  the Git source of truth matches the live server. The cluster connection
-  budget (`scripts/validate_shared_postgres_budget.py`) assumes 150.
+- `max_connections` is **150** (the stock `postgresql.conf` still carries the
+  default 100). It and the other non-default server settings are passed as
+  `-c` flags in `docker-compose.yml` and mirrored live in
+  `postgresql.auto.conf` (`ALTER SYSTEM`). The cluster connection budget
+  (`scripts/validate_shared_postgres_budget.py`) assumes 150.
+
+## Server configuration
+
+`docker-compose.yml` passes the non-default server settings as `postgres -c`
+arguments. Command-line options override `postgresql.conf` and
+`postgresql.auto.conf`, so a container recreate from the compose file keeps
+them even if `postgresql.auto.conf` is not carried over. The live instance also
+holds the same values in `postgresql.auto.conf` (set with `ALTER SYSTEM` on
+2026-12-31); after the next planned recreate, `ALTER SYSTEM RESET` the
+duplicated keys so the compose file is the only source of truth.
+
+| setting | value | why |
+|---|---|---|
+| `max_connections` | 150 | cluster connection budget (validator assumes 150) |
+| `track_io_timing`, `track_wal_io_timing` | on | IO timing for `pg_stat_io` / `pg_stat_statements` |
+| `log_min_duration_statement` | 1s | slow-statement logging — added after the 2026-12-30 6.1 s pause-write stall |
+| `log_lock_waits` | on | logs lock waits longer than `deadlock_timeout` (1 s) |
+| `shared_buffers` | 512MB | was 128 MB; instance holds ~3.6 GB of databases (gitlab 921 MB, synapse 1.2 GB) so buffer misses were frequent. **Takes effect on next restart** (currently `pending_restart`) |
+| `checkpoint_timeout` | 15min | fewer checkpoints and full-page-write bursts on the slow RAID5 |
+| `wal_compression` | zstd | compress WAL / full-page images to cut bytes through the array |
+| `effective_cache_size` | 2GB | host has 3 GB RAM; the previous 4 GB overstated cache |
+| `effective_io_concurrency` | 2 | spinning HDD array, not SSD |
+| `work_mem` | 16MB | reduce sort/hash spills to disk |
+| `maintenance_work_mem` | 128MB | faster vacuum and index builds |
+| `max_wal_size` | 2GB | paired with the longer `checkpoint_timeout` |
+
+Background: the MartiniBar `md2` RAID5 includes one SMR drive whose
+multi-second tail stalls the array. These settings reduce how often and how
+hard the database hits that array; they do not remove the SMR stall itself.
 
 ## Why compose, and why `network_mode: bridge`
 
