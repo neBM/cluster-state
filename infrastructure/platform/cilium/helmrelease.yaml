@@ -51,8 +51,10 @@ spec:
     ipam:
       operator:
         clusterPoolIPv4PodCIDRList: 10.42.0.0/16
+    # k3s's local supervisor/apiserver proxy listens on 127.0.0.1:6444 on both
+    # server and agent nodes; 127.0.0.1:6443 only exists on server nodes.
     k8sServiceHost: 127.0.0.1
-    k8sServicePort: 6443
+    k8sServicePort: 6444
     kubeProxyReplacement: true
     operator:
       replicas: 1
