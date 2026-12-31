@@ -18,6 +18,12 @@ configMapGenerator:
   - contactpoints.yaml=files/contactpoints.yaml
   - policies.yaml=files/policies.yaml
   - rules.yaml=_grafana_alert_rules.yaml
+- name: grafana-dashboards-provider
+  files:
+  - provider.yaml=files/dashboards/provider.yaml
+- name: grafana-dashboards
+  files:
+  - otel-collector-15983.json=files/dashboards/otel-collector-15983.json
 
 images:
 - name: "grafana/grafana"

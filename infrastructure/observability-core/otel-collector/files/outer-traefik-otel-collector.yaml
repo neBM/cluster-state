@@ -1,0 +1,13 @@
+# Install the exact reviewed file separately in the watched Traefik directory
+# (/mnt/docker/traefik/traefik/otel-collector.yml) on the gateway host. It
+# defines the public OTLP router; the shared to-k8s-traefik service is defined
+# in dynamic_conf.yml and terminates internal TLS to the cluster NodePort.
+# The collector enforces the bearer token shared with the OpenRouter
+# observability destination on every request.
+http:
+  routers:
+    k8s-otel-collector:
+      rule: Host(`otlp.brmartin.co.uk`)
+      service: to-k8s-traefik
+      entryPoints:
+      - websecure
