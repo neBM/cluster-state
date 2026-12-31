@@ -86,7 +86,7 @@ spec:
           # One manager owns all acquisition; generic jobs share native slots.
           # Cut over only at admitted idle: Recreate cannot serialize distinct Deployments.
           case "$RUNNER_POOL:$RUNNER_CONCURRENT:$RUNNER_LANES" in
-            'architecture:3:amd64 arm64') ;;
+            'architecture:4:amd64 arm64') ;;
             *) echo "ERROR: invalid runner acquisition pool"; exit 1 ;;
           esac
           printf 'concurrent = %s\n' "$RUNNER_CONCURRENT" > /config/config.toml
@@ -123,7 +123,7 @@ spec:
         - name: RUNNER_POOL
           value: architecture
         - name: RUNNER_CONCURRENT
-          value: "3"
+          value: "4"
         - name: RUNNER_LANES
           value: "amd64 arm64"
         - name: RUNNER_TOKEN_AMD64

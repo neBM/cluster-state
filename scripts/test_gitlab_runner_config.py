@@ -362,14 +362,14 @@ class RunnerConfigTests(unittest.TestCase):
         self.assertEqual(len(set(system_ids)), 1)
         self.assertEqual(validate_pool_contract(self.configs, self.requests, self.fixture), [])
         self.assertEqual({arch: c["concurrent"] for arch, c in self.configs.items()},
-                         {"architecture": 3})
-        self.assertEqual([r["limit"] for r in self.configs["architecture"]["runners"]], [1, 2])
+                         {"architecture": 4})
+        self.assertEqual([r["limit"] for r in self.configs["architecture"]["runners"]], [1, 3])
         # Synthetic resource-fit counterexample: CPU and memory must fit on the
         # same node. This does not dynamically lower production pool limits.
         constrained = copy.deepcopy(self.fixture)
         constrained["pools"]["arm64"].update(
-            headroom_cpu_m=[100, 1000], headroom_memory_mi=[2048, 8])
-        self.assertIn("arm64: fixture fits only 0 of 2 configured slots",
+            headroom_cpu_m=[100, 1000, 100], headroom_memory_mi=[2048, 8, 2048])
+        self.assertIn("arm64: fixture fits only 0 of 3 configured slots",
                       validate_pool_contract(self.configs, self.requests, constrained))
         for case in ("global-bound", "arm-bound", "amd-bound", "extra-manager", "extra-registration",
                      "architecture-escape", "unaccounted-services", "oversized-sidecars", "oversized-build"):
@@ -378,9 +378,9 @@ class RunnerConfigTests(unittest.TestCase):
                 config = bad["architecture"]
                 amd, arm = config["runners"]
                 if case == "global-bound":
-                    config["concurrent"] = 4
+                    config["concurrent"] = 5
                 elif case == "arm-bound":
-                    arm["limit"] = 3
+                    arm["limit"] = 4
                 elif case == "amd-bound":
                     amd["limit"] = 2
                 elif case == "extra-manager":

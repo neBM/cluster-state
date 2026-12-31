@@ -482,13 +482,13 @@ class AdmissionTests(unittest.TestCase):
                 self.assertEqual(self.state()['operation']['slot'], self.slot)
 
     def test_cache_pending_self_published_running_can_claim(self):
-        for start in ('ADMITTED', 'IDLE', 'heracles', 'nyx'):
+        for start in ('ADMITTED', 'IDLE', 'heracles', 'nyx', 'hades'):
             with self.subTest(start=start):
                 self.setUp()
                 self.worker['status']['phase'] = 'Pending'
                 if start != 'IDLE':
                     self.coordinate()
-                if start in {'heracles', 'nyx'}:
+                if start in {'heracles', 'nyx', 'hades'}:
                     remote = copy.deepcopy(self.worker)
                     remote['metadata'].update(namespace='ci', name='remote', uid='remote',
                                               labels={'ci.brmartin.co.uk/job': 'true'})
@@ -978,14 +978,14 @@ class AdmissionTests(unittest.TestCase):
         job = copy.deepcopy(self.worker)
         job['metadata'].update(namespace='ci', uid='ordinary-job', name='ordinary-job',
                                labels={'ci.brmartin.co.uk/job': 'true'})
-        for node in ('heracles', 'nyx', 'hestia', 'unknown', ''):
+        for node in ('heracles', 'nyx', 'hades', 'hestia', 'unknown', ''):
             for phase in ('Running', 'Pending', 'Unknown', 'Succeeded', 'Failed'):
                 for terminating in (False, True):
                     with self.subTest(node=node, phase=phase, terminating=terminating):
                         job['spec']['nodeName'], job['status']['phase'] = node, phase
                         job['metadata']['deletionTimestamp'] = 'fixture' if terminating else None
                         expected = not terminating and (phase in {'Succeeded', 'Failed'} or
-                                   phase in {'Running', 'Pending'} and node in {'heracles', 'nyx'})
+                                   phase in {'Running', 'Pending'} and node in {'heracles', 'nyx', 'hades'})
                         self.assertEqual(a.ci_drained([job]), expected)
                         payload = {'metadata': {}, 'items': [self.worker, job]}
                         if expected:

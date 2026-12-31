@@ -92,8 +92,8 @@ native generator path. Full canonical repository CI remains a separate gate.
 Rollout is not performed by these checks. The rollout owner must drain existing
 managers before replacing them: `Recreate` does not serialize different
 Deployment names, and `shutdown_timeout = 0` is not an active-job drain guarantee.
-The single `gitlab-runner` Deployment has global `concurrent = 3`, with exactly
-two registrations: `k8s-amd64` has `limit = 1`, and `k8s-arm64` has `limit = 2`.
+The single `gitlab-runner` Deployment has global `concurrent = 4`, with exactly
+two registrations: `k8s-amd64` has `limit = 1`, and `k8s-arm64` has `limit = 3`.
 Untagged and shared jobs consume those same limits, not additional capacity.
 Native architecture selectors and hard one-job-per-node anti-affinity remain;
 three simultaneous jobs require three healthy eligible nodes with resource fit.

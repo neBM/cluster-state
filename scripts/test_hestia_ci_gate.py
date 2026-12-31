@@ -68,7 +68,7 @@ class GateTests(unittest.TestCase):
         return embedded, retention
 
     def test_remote_active_ci_is_node_local(self):
-        for node in ('heracles', 'nyx'):
+        for node in ('heracles', 'nyx', 'hades'):
             for phase in ('Running', 'Pending'):
                 case = self.payload()
                 remote = copy.deepcopy(case['items'][0])
@@ -103,7 +103,7 @@ class GateTests(unittest.TestCase):
                 self.assertEqual(embedded, retention)
 
     def test_node_local_safety_matrix(self):
-        for node in ('hestia', 'heracles', 'nyx', '', 'unknown'):
+        for node in ('hestia', 'heracles', 'nyx', 'hades', '', 'unknown'):
             for phase in ('Running', 'Pending', 'Unknown', '', 'Failed', 'Succeeded'):
                 for terminating in (False, True):
                     case = self.payload()
@@ -115,7 +115,7 @@ class GateTests(unittest.TestCase):
                         other['metadata']['deletionTimestamp'] = 'now'
                     case['items'].append(other)
                     allowed = not terminating and (phase in ('Failed', 'Succeeded') or
-                        phase in ('Running', 'Pending') and node in ('heracles', 'nyx'))
+                        phase in ('Running', 'Pending') and node in ('heracles', 'nyx', 'hades'))
                     expected = 0 if allowed else 1
                     with self.subTest(node=node, phase=phase, terminating=terminating):
                         self.assertEqual(self.gate_results(case), (expected, expected))
