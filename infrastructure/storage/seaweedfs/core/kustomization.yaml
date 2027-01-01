@@ -34,7 +34,7 @@ images:
 - name: "registry.brmartin.co.uk/ben/seaweedfs-consumer-recycler"
   digest: "sha256:e093165b375fb1bc6703998691dbd8d4ac741c6841a3bb297e0011743fb66649"
 - name: "registry.brmartin.co.uk/ben/seaweedfs-csi-driver"
-  digest: "sha256:87bba11e98985ba436d2e98da87f25038089c0a3b469c6e753a4b9670638a757"
+  digest: "sha256:6c5163e69b66a8d4427e3fbae9c8f04a2254ebb36d7c7309db2a040ae8575624"
 - name: "registry.k8s.io/sig-storage/csi-node-driver-registrar"
   newTag: "v2.18.1"
 - name: "registry.k8s.io/sig-storage/livenessprobe"

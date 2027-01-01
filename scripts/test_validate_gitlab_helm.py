@@ -583,7 +583,8 @@ class LegacyS3ConfigTests(unittest.TestCase):
         web = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "gitlab-webservice")
         pod = web["spec"]["template"]["spec"]
         self.assertEqual(pod["securityContext"], {
-            "fsGroup": 1000, "runAsGroup": 1000, "runAsNonRoot": False, "runAsUser": 1000,
+            "fsGroup": 1000, "fsGroupChangePolicy": "OnRootMismatch",
+            "runAsGroup": 1000, "runAsNonRoot": False, "runAsUser": 1000,
         })
         for container in pod["containers"]:
             component = container["name"]
