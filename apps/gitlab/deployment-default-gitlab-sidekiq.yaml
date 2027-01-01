@@ -128,6 +128,7 @@ spec:
       schedulerName: default-scheduler
       securityContext:
         fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
         runAsGroup: 1000
         runAsNonRoot: false
         runAsUser: 1000
