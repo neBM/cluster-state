@@ -77,12 +77,12 @@ configured in `infrastructure/shared-services/gitlab-runner/runner-base/fragment
   promise a separate disk on every eligible node. No scratch size quota or resource
   change is introduced; node disk pressure and eviction still apply.
 
-This switch does **not** migrate or delete historical hostPath payloads at
-`/var/lib/ci-containers-nocow`. Its legacy Podman store GC has been retired: the
-runner writes container storage to per-Pod emptyDir, and kubelet's native
-`imageMaximumGCAge` covers the containerd image store. The historical payload
-remains until custody is separately verified for removal. Host preparation and
-workspace/cache retention continue.
+`/var/lib/ci-containers-nocow` (bind-mounted from `/srv/noisy/ci-containers-nocow`)
+is retired and removed: the runner writes container storage to per-Pod emptyDir,
+kubelet's native `imageMaximumGCAge` covers the containerd image store, the legacy
+Podman store GC and host-storage mount are gone, and the obsolete directory, bind
+mount and fstab entry were deleted on Hestia. Host preparation and workspace/cache
+retention continue.
 For older non-`nocow` paths such as `/var/lib/ci-cache` or `/var/lib/ci-containers`,
 verify references and mounts before any separately approved removal:
 
@@ -172,7 +172,8 @@ exact terminal Pod and terminated-container evidence for the coordinator, any
 claimed worker, and a prior restoration holder before baseline restoration.
 Unclaimed workers cannot pass a sealed CAS and need not retire first. FailureTarget,
 deletion, deadline expiry, missing Pods and NotReady nodes are not retirement proof.
-Retain recovery history (90 successes and failures) and do not add a short TTL.
+Retain 90 successful recovery Jobs (the holder lookback) and only the recent
+failed attempts; do not add a short TTL.
 The next operation also waits for the previous restoration holder to retire.
 
 State is deliberately **metadata-only in Git** (`ssa: Merge`, prune disabled).
