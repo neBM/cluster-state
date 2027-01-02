@@ -19,7 +19,7 @@ spec:
         - /bin/bash
         - -ceu
         - |
-          for dir in /host/ci-builds /host/ci-cache /host/ci-containers; do
+          for dir in /host/ci-builds /host/ci-cache; do
             mkdir -p "$dir"
             if lsattr -d "$dir" 2>/dev/null | grep -q 'C'; then
               continue
@@ -42,8 +42,6 @@ spec:
           name: ci-builds
         - mountPath: /host/ci-cache
           name: ci-cache
-        - mountPath: /host/ci-containers
-          name: ci-containers
       serviceAccountName: gitlab-runner
       volumes:
       - hostPath:
@@ -54,7 +52,3 @@ spec:
           path: /var/lib/ci-cache-nocow
           type: DirectoryOrCreate
         name: ci-cache
-      - hostPath:
-          path: /var/lib/ci-containers-nocow
-          type: DirectoryOrCreate
-        name: ci-containers

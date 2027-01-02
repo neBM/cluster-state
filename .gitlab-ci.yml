@@ -675,20 +675,20 @@ validate:runner:
         - infrastructure/shared-services/**/*
         - infrastructure/observability-ui/grafana/**/*
         - scripts/**/*
-        - scripts/validate_hestia_ci_store_gc_alert.py
-        - scripts/validate_hestia_ci_store_gc_alert.py.lock
-        - scripts/test_validate_hestia_ci_store_gc_alert.py
-        - scripts/test_validate_hestia_ci_store_gc_alert.py.lock
+        - scripts/validate_hestia_ci_alerts.py
+        - scripts/validate_hestia_ci_alerts.py.lock
+        - scripts/test_validate_hestia_ci_alerts.py
+        - scripts/test_validate_hestia_ci_alerts.py.lock
         - .gitlab-ci.yml
     - if: $CI_COMMIT_BRANCH == "main"
       changes:
         - infrastructure/shared-services/**/*
         - infrastructure/observability-ui/grafana/**/*
         - scripts/**/*
-        - scripts/validate_hestia_ci_store_gc_alert.py
-        - scripts/validate_hestia_ci_store_gc_alert.py.lock
-        - scripts/test_validate_hestia_ci_store_gc_alert.py
-        - scripts/test_validate_hestia_ci_store_gc_alert.py.lock
+        - scripts/validate_hestia_ci_alerts.py
+        - scripts/validate_hestia_ci_alerts.py.lock
+        - scripts/test_validate_hestia_ci_alerts.py
+        - scripts/test_validate_hestia_ci_alerts.py.lock
         - .gitlab-ci.yml
 
 validate:migrations:

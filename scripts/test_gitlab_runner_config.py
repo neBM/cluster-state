@@ -40,7 +40,7 @@ class RunnerConfigTests(unittest.TestCase):
     def test_maintenance_keeps_hestia_scheduler_lock(self):
         jobs = {o['metadata']['name']: o for o in self.objects if o['kind'] == 'CronJob'}
         self.assertEqual(jobs['hestia-ci-cache-retention']['spec']['schedule'], '47 * * * *')
-        for name in ('hestia-ci-store-gc', 'hestia-ci-cache-retention'):
+        for name in ('hestia-ci-cache-retention',):
             with self.subTest(job=name):
                 template = jobs[name]['spec']['jobTemplate']['spec']['template']
                 self.assertEqual(template['metadata']['labels']['ci.brmartin.co.uk/job'], 'true')
@@ -55,24 +55,6 @@ class RunnerConfigTests(unittest.TestCase):
                     }],
                 })
 
-    def test_store_gc_covers_overlay_and_vfs(self):
-        job, = [o for o in self.objects if o['kind'] == 'CronJob'
-                and o['metadata']['name'] == 'hestia-ci-store-gc']
-        container, = job['spec']['jobTemplate']['spec']['template']['spec']['containers']
-        script, = container['args']
-        self.assertIn('for storage_driver in overlay vfs; do', script)
-        self.assertIn('echo "CI store GC driver=${storage_driver}"', script)
-        self.assertIn('--storage-driver=overlay', script)
-        self.assertIn('--storage-driver=vfs', script)
-        self.assertIn('--transient-store', script)
-        self.assertIn('--runroot=/run/ci-containers-prune/vfs', script)
-        self.assertIn('--tmpdir=/tmp/libpod-vfs', script)
-        self.assertEqual(script.count('python3 -B /policy/maintenance-admission.py gc-claim'), 1)
-        self.assertLess(script.index('gc-claim'), script.index('for storage_driver'))
-        self.assertIn('container prune --force --filter until=168h', script)
-        self.assertIn('ps -a --external --filter until=168h --format json', script)
-        self.assertIn('image prune --all --force --filter until=168h', script)
-
     def test_maintenance_namespace_and_least_privilege(self):
         # Dedicated namespace keeps the existing CI job SA's Secret/ConfigMap
         # CRUD authority away from the administrator credential/restoration latch.
@@ -81,9 +63,9 @@ class RunnerConfigTests(unittest.TestCase):
         self.assertEqual(state['metadata']['namespace'], 'ci-maintenance')
         self.assertNotIn('data', state)
         self.assertEqual(state['metadata']['annotations']['kustomize.toolkit.fluxcd.io/ssa'], 'Merge')
-        self.assertEqual(jobs['hestia-ci-store-gc-admission']['spec']['schedule'], '16 4 * * *')
+        self.assertEqual(jobs['hestia-ci-maintenance-admission']['spec']['schedule'], '47 * * * *')
         for name, bound in (('hestia-ci-maintenance-admission', 1380),
-                            ('hestia-ci-store-gc-admission', 1380), ('hestia-ci-maintenance-recovery', 50)):
+                            ('hestia-ci-maintenance-recovery', 50)):
             job = jobs[name]
             self.assertEqual(job['metadata']['namespace'], 'ci-maintenance')
             self.assertEqual(job['spec']['jobTemplate']['spec']['activeDeadlineSeconds'], bound)
@@ -122,14 +104,10 @@ class RunnerConfigTests(unittest.TestCase):
         self.assertIn(('ci-maintenance-worker', 'hestia-ci-maintenance-worker'), accounts)
         self.assertNotIn(('ci', 'hestia-ci-maintenance-worker'), accounts)
         policy, = [v for v in worker['volumes'] if v['name'] == 'policy']
-        for control in ('hestia-ci-maintenance-admission', 'hestia-ci-store-gc-admission', 'hestia-ci-maintenance-recovery'):
+        for control in ('hestia-ci-maintenance-admission', 'hestia-ci-maintenance-recovery'):
             control_pod = jobs[control]['spec']['jobTemplate']['spec']['template']['spec']
             control_policy, = [v for v in control_pod['volumes'] if v['name'] == 'policy']
             self.assertEqual(policy['configMap']['name'], control_policy['configMap']['name'])
-        gc_control = copy.deepcopy(jobs['hestia-ci-store-gc-admission']['spec'])
-        gc_control['schedule'] = '47 * * * *'
-        gc_control['jobTemplate']['spec']['template']['metadata']['labels'] = {'app': 'hestia-ci-maintenance-admission'}
-        self.assertEqual(gc_control, jobs['hestia-ci-maintenance-admission']['spec'])
         self.assertTrue(any(o['kind'] == 'ConfigMap' and o['metadata']['namespace'] == 'ci-maintenance-worker'
                             and o['metadata']['name'] == policy['configMap']['name'] for o in self.objects))
         self.assertFalse(any('secret' in v for v in worker['volumes']))
@@ -143,7 +121,7 @@ class RunnerConfigTests(unittest.TestCase):
                     self.assertEqual(rule['resourceNames'], ['hestia-ci-maintenance-state'])
         for binding in [o for o in self.objects if o['kind'] == 'RoleBinding' and o['metadata']['namespace'] == 'ci-maintenance']:
             self.assertTrue(all(s['namespace'] == 'ci-maintenance' or
-                                s['namespace'] == 'ci-maintenance-worker' and s['name'] in {'hestia-ci-maintenance-worker', 'hestia-ci-store-gc'}
+                                s['namespace'] == 'ci-maintenance-worker' and s['name'] in {'hestia-ci-maintenance-worker'}
                                 for s in binding['subjects']))
         state_binding, = [o for o in self.objects if o['kind'] == 'RoleBinding' and o['metadata']['name'] == 'hestia-ci-maintenance-state']
         self.assertIn({'kind': 'ServiceAccount', 'name': 'hestia-ci-maintenance-worker', 'namespace': 'ci-maintenance-worker'}, state_binding['subjects'])
@@ -215,7 +193,7 @@ class RunnerConfigTests(unittest.TestCase):
                     if case == "graphroot-hostpath":
                         volume, = volumes.pop("empty_dir")
                         volume.pop("medium")
-                        volume.update(host_path="/var/lib/ci-containers-nocow", read_only=False)
+                        volume.update(host_path="/var/lib/containers", read_only=False)
                         volumes["host_path"].append(volume)
                     elif case == "tmpfs":
                         volumes["empty_dir"][0]["medium"] = "Memory"

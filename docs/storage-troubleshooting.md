@@ -78,8 +78,11 @@ configured in `infrastructure/shared-services/gitlab-runner/runner-base/fragment
   change is introduced; node disk pressure and eviction still apply.
 
 This switch does **not** migrate or delete historical hostPath payloads at
-`/var/lib/ci-containers-nocow`. Keep host preparation, legacy store GC and
-workspace/cache retention until custody is separately verified for retirement.
+`/var/lib/ci-containers-nocow`. Its legacy Podman store GC has been retired: the
+runner writes container storage to per-Pod emptyDir, and kubelet's native
+`imageMaximumGCAge` covers the containerd image store. The historical payload
+remains until custody is separately verified for removal. Host preparation and
+workspace/cache retention continue.
 For older non-`nocow` paths such as `/var/lib/ci-cache` or `/var/lib/ci-containers`,
 verify references and mounts before any separately approved removal:
 
@@ -143,10 +146,8 @@ restore each registration's prior pause/tag/untagged state. Validate locally wit
 
 The hourly minute47 unprivileged `ci-maintenance/hestia-ci-maintenance-admission` Job pauses
 Runner2 only after a fresh independent-recovery heartbeat and durable named-CAS
-pause intent. Daily build-store GC uses the same protocol through unprivileged
-`ci-maintenance/hestia-ci-store-gc-admission` at 04:16 UTC, with an explicit
-60-second offset to the native 04:17 UTC worker slot. Both controls reuse the
-same admission service account and credential; workers never receive that credential.
+pause intent. The control reuses the admission service account and credential;
+the worker never receives that credential.
 A preexisting pause is preserved with zero writes. Accepted work
 drains naturally for up to 20 minutes; no accepted job cancellation or manager
 signal is used. Runner2 jobs are queried with GitLab's supported scalar status
@@ -244,33 +245,9 @@ Sequence that clears it:
 Native metric selectors, warning delivery and scheduled failure behavior must be
 qualified by the release owner before enabling effects; fixtures are not that proof.
 
-Two separate GitOps CronJobs continue to maintain the hostPath workspace/cache
-and legacy container store, not the new Pod-owned graphroot:
+A separate GitOps CronJob maintains the hostPath workspace/cache, not the
+Pod-owned graphroot:
 
-- `ci-maintenance-worker/hestia-ci-store-gc` runs at 04:17 UTC for the legacy Podman image store;
-  its scope and 168-hour image/container policy are unchanged. After the single
-  shared GC claim, it runs the same age-bounded container, validated external-container,
-  and image cleanup for both `overlay` and `vfs`, logging the selected driver.
-  Overlay keeps its persistent libpod metadata; VFS uses Podman's native
-  `--transient-store` with `/run/ci-containers-prune/vfs` and `/tmp/libpod-vfs`
-  scratch so it does not open the overlay libpod database. Both still target only
-  `/var/lib/ci-containers-nocow/storage`; there is no recurring no-age retirement.
-  Scheduled GC requires exact native Job/Pod/policy-bundle identity and the daily slot's
-  one-shot ADMITTED-to-CLAIMED CAS, atomically recording the shared named ConfigMap's
-  single `gc_holder={identity,claimed_at}` slot. Missing, late, sealed or wrong-slot
-  control admission never falls back to manual GC. While awaiting a grant, GC
-  continues the complete Pod API consumer gate and refuses/releases the node if
-  accepted CI materializes, including Pending CI. Waiting ends at the logical
-  slot's 20-minute drain boundary, never after a restored/sealed operation.
-  A terminal refused/unclaimed worker permits prompt controller closure rather
-  than holding acquisition until the cleanup deadline. The native 1800-second
-  worker and 1380-second control deadlines and recovery horizons are unchanged.
-  Unowned native manual Jobs remain supported only in a quiet IDLE/DONE window,
-  with the existing durable `gc_holder` CAS and complete API gate before effects.
-  Coordinator admission and Runner2 restoration retain this slot until exact
-  Pod/Job UID and all-container terminal proof; missing or replaced Pods never
-  clear it. Unretired GC claims latch ALERT after 45 minutes even in IDLE/DONE.
-  GC has only named state get/update and Pod/Job observation, never credentials.
 - `ci-maintenance-worker/hestia-ci-cache-retention` runs hourly at minute 47 UTC on Hestia. It mounts only
   `/var/lib/ci-builds-nocow` and `/var/lib/ci-cache-nocow` writable, never the
   image store, Docker, k3s/containerd, PVCs, or application data.
@@ -293,8 +270,7 @@ cleanup, and filesystem usage can grow between runs.
 
 The worker uses the qualified official UV 0.11.26/Python 3.14 image pinned to
 `ghcr.io/astral-sh/uv@sha256:d21c2dd538d409d050027f67cd09f0b84882cf59072cf77720b15e21f3fe6af5`
-and direct `/usr/local/bin/python3 -B /policy/cache-retention.py`. Store-GC keeps
-its separate Podman image and policy unchanged. The worker retains its host
+and direct `/usr/local/bin/python3 -B /policy/cache-retention.py`. The worker retains its host
 privileges and writable host roots; its dedicated service account and policy bundle live only in the
 GitOps-owned privileged-PSA `ci-maintenance-worker` namespace. Its cross-namespace
 bindings allow listing CI Pods and get/update only the named
@@ -310,7 +286,7 @@ service accounts, namespaces and policy bundles. Source fixtures are not live pr
 This closes the direct Kubernetes API/SA-selection/exec path, not the preexisting
 host trust boundary: malicious privileged node-root CI remains outside this claim.
 
-CI job templates, the worker and store-GC all require hard hostname anti-affinity
+CI job templates and the worker both require hard hostname anti-affinity
 over exactly `ci` and `ci-maintenance-worker`, retaining the same CI-label selector.
 Before merge/Flux reconciliation, the release owner must pause new acquisition on
 both Runner2 and Runner3 and let every accepted job finish naturally, then perform
@@ -319,7 +295,7 @@ and new Pod affinity before restoring each prior acquisition baseline and runnin
 exact-main CI. No SIGTERM/restart of a manager with accepted work, CI cancellation,
 capacity/deadline change or imperative manager workaround is authorized.
 
-Store-GC retains its CI namespace fence; cache retention independently validates
+Cache retention independently validates
 complete CI and worker-namespace Pod lists before its combined UID/conflict fence.
 The maintenance
 Pod's UID/labels/Hestia assignment must match and its phase must be Running.
