@@ -26,7 +26,7 @@ class Refuse(RuntimeError):
 
 
 def pod_gate(payload, self_uid):
-    # Same identity/completeness fence as hestia-ci-store-gc; only Pending retries.
+    # Identity/completeness fence for the maintenance worker; only Pending retries.
     if type(payload) is not dict or type(payload.get('items')) is not list:
         raise Refuse('invalid Pod list')
     metadata = payload.get('metadata')
