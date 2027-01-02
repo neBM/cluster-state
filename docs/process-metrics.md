@@ -75,7 +75,10 @@ forcibly expires samples older than 1 hour at cleanup. Extended outages can
 therefore lose metrics. This is **not a byte quota**: segment/cleanup granularity
 can retain data longer, and node disk headroom must be observed. Queue concurrency
 is capped at two shards; other supported queue defaults are retained. No new
-PVC or memory/CPU allowance is introduced. Cost still scales with host process
+PVC is introduced. The container memory limit is 1Gi (raised from 384Mi after
+the Alloy binary plus process-exporter working set crossed that limit and
+entered memcg page-cache reclaim thrash on three nodes). No CPU limit is set;
+the stale 200m limit left by Terraform was removed. Cost still scales with host process
 count, threads, and churn; the `other` group trades broader visibility for scanning
 all readable processes. Post-scrape filtering does not reduce that scanning work;
 live CPU, memory, scrape-duration, and log-delivery overhead acceptance is still

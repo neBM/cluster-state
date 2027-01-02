@@ -44,7 +44,7 @@ spec:
           protocol: TCP
         resources:
           limits:
-            memory: 384Mi
+            memory: 1Gi
           requests:
             cpu: 50m
             memory: 128Mi
