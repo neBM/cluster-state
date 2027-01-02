@@ -13,11 +13,15 @@ spec:
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 120
   successfulJobsHistoryLimit: 1
-  failedJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 1
   suspend: false
   jobTemplate:
     spec:
       activeDeadlineSeconds: 120
+      # Self-clean finished pods promptly: a finished job pod (Succeeded or
+      # Failed) would otherwise linger in the successful/failed history slot
+      # and count toward the Kubernetes Monitoring "Needs attention" card.
+      ttlSecondsAfterFinished: 300
       backoffLimit: 0
       template:
         metadata:

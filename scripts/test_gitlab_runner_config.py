@@ -50,6 +50,16 @@ class RunnerConfigTests(unittest.TestCase):
         # busy Hestia, inspect the CI Pod list and SKIP without host effects.
         self.assertNotIn('affinity', pod)
 
+    def test_worker_cronjobs_expire_finished_pods_promptly(self):
+        # A finished Job pod (Succeeded or Failed) left in history counts toward
+        # the Kubernetes Monitoring "Needs attention" card; TTL removes it in 5m.
+        jobs = {o['metadata']['name']: o for o in self.objects if o['kind'] == 'CronJob'}
+        for name in ('hestia-ci-cache-retention', 'hestia-ci-pod-reaper'):
+            spec = jobs[name]['spec']
+            self.assertEqual(spec['successfulJobsHistoryLimit'], 1, name)
+            self.assertEqual(spec['failedJobsHistoryLimit'], 1, name)
+            self.assertEqual(spec['jobTemplate']['spec']['ttlSecondsAfterFinished'], 300, name)
+
     def test_maintenance_namespace_and_least_privilege(self):
         jobs = {o['metadata']['name']: o for o in self.objects if o['kind'] == 'CronJob'}
         self.assertEqual(sorted(jobs), ['hestia-ci-cache-retention', 'hestia-ci-pod-reaper'])
