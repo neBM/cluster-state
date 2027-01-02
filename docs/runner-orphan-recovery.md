@@ -12,7 +12,7 @@ Normal success, failure and cancellation cleanup stays Runner-owned. With separa
 qualified Pod-owned storage, normal Pod deletion lets native ownership reclaim that
 storage. This procedure neither enables that later storage change nor installs a
 cleaner, controller, timer, privilege grant or age-only deletion policy. Existing CI
-maintenance admission/drain/restore and GC procedures remain separate and unchanged.
+maintenance idle-gated cache retention remains separate and unchanged.
 
 ## Existing alert and limitations
 
@@ -156,7 +156,7 @@ Using finite, case-specific observation bounds agreed in the recovery record:
 - Retain/Released policies or shared/hostPath storage do not promise automatic
   backend deletion. Document retained bytes and route the storage exception to
   infrastructure recovery; do not report complete reclaim. Do not change storage
-  policy or broaden maintenance GC under this procedure.
+  policy or broaden idle-gated cache retention under this procedure.
 - Record job/result preservation, original UID absence, dependent/backend results,
   residual uncertainty and alert state. Expiry of the observation bound is an
   unresolved recovery, not success. An alert resolving only means its query no

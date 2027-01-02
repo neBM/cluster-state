@@ -56,17 +56,13 @@ class GateTests(unittest.TestCase):
                 'ci.brmartin.co.uk/job': 'true', 'ci.brmartin.co.uk/maintenance': 'true'}},
             'spec': {'nodeName': 'hestia'}, 'status': {'phase': phase}}]}
 
-    def gate_results(self, case):
-        # GC and UV now execute the same production gate, not duplicate parsers.
+    def gate_result(self, case):
+        # 0 allowed, 1 refused (including a Busy idle gate), 2 self still Pending.
         try:
-            embedded = 0 if r.pod_gate(case, 'self') else 75
+            allowed = r.pod_gate(case, 'self')
         except r.Refuse:
-            embedded = 1
-        try:
-            retention = 0 if r.pod_gate(case, 'self') else 75
-        except r.Refuse:
-            retention = 1
-        return embedded, retention
+            return 1
+        return 0 if allowed else 2
 
     def test_remote_active_ci_is_node_local(self):
         for node in ('heracles', 'nyx', 'hades'):
@@ -79,29 +75,32 @@ class GateTests(unittest.TestCase):
                 remote['status']['phase'] = phase
                 case['items'].append(remote)
                 with self.subTest(node=node, phase=phase):
-                    self.assertEqual(self.gate_results(case), (0, 0))
+                    self.assertEqual(self.gate_result(case), 0)
 
-    def test_gate_matches_existing_gc_fence(self):
-        cases = [self.payload(), self.payload('Pending')]
+    def test_identity_and_membership_refusals(self):
+        allowed = self.payload()
+        self.assertEqual(self.gate_result(allowed), 0)
+        # wait_for_gate retries only the maintenance Pod's own Pending state.
+        self.assertEqual(self.gate_result(self.payload('Pending')), 2)
         for phase in ('Running', 'Pending'):
-            item = copy.deepcopy(self.payload()['items'][0])
+            item = copy.deepcopy(allowed['items'][0])
             item['metadata']['uid'] = 'other'
             item['status']['phase'] = phase
-            cases.append({'metadata': {}, 'items': [*self.payload()['items'], item]})
+            with self.subTest(phase=phase):
+                self.assertEqual(self.gate_result({'metadata': {}, 'items': [*allowed['items'], item]}), 1)
         for field, value in [('uid', 'absent'), ('deletionTimestamp', 'now'), ('labels', {})]:
-            value_case = self.payload()
-            value_case['items'][0]['metadata'][field] = value
-            cases.append(value_case)
+            case = self.payload()
+            case['items'][0]['metadata'][field] = value
+            with self.subTest(field=field):
+                self.assertEqual(self.gate_result(case), 1)
         paged = self.payload()
         paged['metadata']['continue'] = 'more'
-        cases.extend([paged, {'metadata': {}, 'items': []}, {'items': None}])
+        self.assertEqual(self.gate_result(paged), 1)
+        self.assertEqual(self.gate_result({'metadata': {}, 'items': []}), 1)
+        self.assertEqual(self.gate_result({'items': None}), 1)
         wrong_node = self.payload()
         wrong_node['items'][0]['spec']['nodeName'] = 'nyx'
-        cases.append(wrong_node)
-        for case in cases:
-            with self.subTest(payload=case):
-                embedded, retention = self.gate_results(case)
-                self.assertEqual(embedded, retention)
+        self.assertEqual(self.gate_result(wrong_node), 1)
 
     def test_node_local_safety_matrix(self):
         for node in ('hestia', 'heracles', 'nyx', 'hades', '', 'unknown'):
@@ -122,7 +121,7 @@ class GateTests(unittest.TestCase):
                             or phase == 'Pending' and node == ''))
                     expected = 0 if allowed else 1
                     with self.subTest(node=node, phase=phase, terminating=terminating):
-                        self.assertEqual(self.gate_results(case), (expected, expected))
+                        self.assertEqual(self.gate_result(case), expected)
         for mutation in ('uid', 'name', 'labels', 'spec', 'status', 'item', 'duplicate'):
             for remote in (False, True):
                 case = self.payload()
@@ -140,18 +139,18 @@ class GateTests(unittest.TestCase):
                 if mutation == 'duplicate':
                     case['items'].append(copy.deepcopy(item))
                 with self.subTest(mutation=mutation, remote=remote):
-                    self.assertEqual(self.gate_results(case), (1, 1))
+                    self.assertEqual(self.gate_result(case), 1)
         for malformed in (None, {}, {'items': None}, {'metadata': {}, 'items': [None]},
                           {'metadata': {'continue': 'more'}, 'items': []}):
             with self.subTest(malformed=malformed):
-                self.assertEqual(self.gate_results(malformed), (1, 1))
+                self.assertEqual(self.gate_result(malformed), 1)
         # Preserve otherwise valid non-CI observations, even unknown phases.
         case = self.payload()
         other = copy.deepcopy(case['items'][0])
         other['metadata'].update(uid='non-ci', labels={})
         other['status']['phase'] = 'Unknown'
         case['items'].append(other)
-        self.assertEqual(self.gate_results(case), (0, 0))
+        self.assertEqual(self.gate_result(case), 0)
 
     def test_local_conflict_during_pending_retry_is_fatal(self):
         conflict = self.payload('Pending')
@@ -159,7 +158,7 @@ class GateTests(unittest.TestCase):
         other['metadata']['uid'] = 'arriving'
         other['status']['phase'] = 'Running'
         conflict['items'].append(other)
-        self.assertEqual(self.gate_results(conflict), (1, 1))
+        self.assertEqual(self.gate_result(conflict), 1)
         payloads = iter([self.payload('Pending'), conflict, self.payload()])
         sleeps = []
         with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(r.Refuse):
