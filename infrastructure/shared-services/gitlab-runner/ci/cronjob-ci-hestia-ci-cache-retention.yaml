@@ -11,7 +11,7 @@ spec:
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 1800
   successfulJobsHistoryLimit: 1
-  failedJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 1
   suspend: false
   jobTemplate:
     spec:

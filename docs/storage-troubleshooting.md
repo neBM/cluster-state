@@ -170,7 +170,11 @@ Job is the whole maintenance loop, and it cleans only when Hestia is idle.
   startingDeadlineSeconds 1800 and activeDeadlineSeconds 1800; a skipped run does
   not retry until the next hour. `ttlSecondsAfterFinished: 300` promptly removes
   the finished pod because a finished `job=true` pod still blocks Hestia CI
-  scheduling through the CI-side anti-affinity.
+  scheduling through the CI-side anti-affinity. The pod-reaper CronJob uses the
+  same `ttlSecondsAfterFinished: 300`, and both worker CronJobs cap history at
+  one successful and one failed Job: finished Job pods (Succeeded or Failed)
+  count toward the Grafana Kubernetes Monitoring "Needs attention" card, so they
+  must not linger.
 
 `Hestia CI Cache Retention Unhealthy` is a **warning**, routed by the existing
 notify-only policy (delivered directly to Matrix, no agent run). It detects a
