@@ -17,10 +17,10 @@ spec:
     spec:
       activeDeadlineSeconds: 1800
       backoffLimit: 0
-      # Self-clean finished pods promptly. They carry ci.brmartin.co.uk/job=true
-      # and their podAntiAffinity spans [ci, ci-maintenance-worker]; without a TTL
-      # a finished pod lingers until history-limit eviction (~4h for the hourly
-      # run) and starves the one-job-per-node slot on hestia, blocking all amd64 CI.
+      # Self-clean finished pods promptly. They keep ci.brmartin.co.uk/job=true
+      # and, while scheduled on hestia, exclude CI job pods via the CI-side
+      # hostname anti-affinity; a lingering finished pod would keep blocking all
+      # amd64 CI until the history-limit eviction (~4h for the hourly run).
       ttlSecondsAfterFinished: 300
       template:
         metadata:
@@ -36,14 +36,10 @@ spec:
           nodeSelector:
             kubernetes.io/arch: amd64
             kubernetes.io/hostname: hestia
-          affinity:
-            podAntiAffinity:
-              requiredDuringSchedulingIgnoredDuringExecution:
-              - labelSelector:
-                  matchLabels:
-                    ci.brmartin.co.uk/job: "true"
-                namespaces: [ci, ci-maintenance-worker]
-                topologyKey: kubernetes.io/hostname
+          # Idle-gated: no worker-side anti-affinity so this pod can schedule on
+          # a busy hestia, inspect the CI Pod list and exit 0 (SKIP) without
+          # touching host files. Its job=true label still keeps CI pods off
+          # hestia while it runs, via the CI job pods' own anti-affinity.
           restartPolicy: Never
           containers:
           - name: retention

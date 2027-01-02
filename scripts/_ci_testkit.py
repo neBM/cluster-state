@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Focused stdlib retention/admission fixtures; never perform host cleanup."""
+"""Focused stdlib retention fixtures; never perform host cleanup."""
 import contextlib
 import copy
 import importlib.machinery
@@ -23,8 +23,4 @@ spec = importlib.util.spec_from_file_location('retention', CI / 'cache-retention
 assert spec is not None and spec.loader is not None
 r = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(r)
-admission_spec = importlib.util.spec_from_file_location('admission', CI / 'maintenance-admission.py')
-assert admission_spec is not None and admission_spec.loader is not None
-a = importlib.util.module_from_spec(admission_spec)
-admission_spec.loader.exec_module(a)
 

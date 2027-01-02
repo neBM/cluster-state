@@ -37,53 +37,27 @@ class RunnerConfigTests(unittest.TestCase):
         cls.configs = {}
         cls.requests = {}
 
-    def test_maintenance_keeps_hestia_scheduler_lock(self):
+    def test_maintenance_is_node_pinned_idle_gated(self):
         jobs = {o['metadata']['name']: o for o in self.objects if o['kind'] == 'CronJob'}
         self.assertEqual(jobs['hestia-ci-cache-retention']['spec']['schedule'], '47 * * * *')
-        for name in ('hestia-ci-cache-retention',):
-            with self.subTest(job=name):
-                template = jobs[name]['spec']['jobTemplate']['spec']['template']
-                self.assertEqual(template['metadata']['labels']['ci.brmartin.co.uk/job'], 'true')
-                self.assertEqual(template['metadata']['labels']['ci.brmartin.co.uk/maintenance'], 'true')
-                pod = template['spec']
-                self.assertEqual(pod['nodeSelector']['kubernetes.io/hostname'], 'hestia')
-                self.assertEqual(pod['affinity']['podAntiAffinity'], {
-                    'requiredDuringSchedulingIgnoredDuringExecution': [{
-                        'labelSelector': {'matchLabels': {'ci.brmartin.co.uk/job': 'true'}},
-                        'topologyKey': 'kubernetes.io/hostname',
-                        'namespaces': ['ci', 'ci-maintenance-worker'],
-                    }],
-                })
+        template = jobs['hestia-ci-cache-retention']['spec']['jobTemplate']['spec']['template']
+        self.assertEqual(template['metadata']['labels']['ci.brmartin.co.uk/job'], 'true')
+        self.assertEqual(template['metadata']['labels']['ci.brmartin.co.uk/maintenance'], 'true')
+        pod = template['spec']
+        self.assertEqual(pod['nodeSelector'], {'kubernetes.io/arch': 'amd64',
+                                               'kubernetes.io/hostname': 'hestia'})
+        # Idle-gated: no worker-side anti-affinity so the pod can schedule on a
+        # busy Hestia, inspect the CI Pod list and SKIP without host effects.
+        self.assertNotIn('affinity', pod)
 
     def test_maintenance_namespace_and_least_privilege(self):
-        # Dedicated namespace keeps the existing CI job SA's Secret/ConfigMap
-        # CRUD authority away from the administrator credential/restoration latch.
         jobs = {o['metadata']['name']: o for o in self.objects if o['kind'] == 'CronJob'}
-        state, = [o for o in self.objects if o['kind'] == 'ConfigMap' and o['metadata']['name'] == 'hestia-ci-maintenance-state']
-        self.assertEqual(state['metadata']['namespace'], 'ci-maintenance')
-        self.assertNotIn('data', state)
-        self.assertEqual(state['metadata']['annotations']['kustomize.toolkit.fluxcd.io/ssa'], 'Merge')
-        self.assertEqual(jobs['hestia-ci-maintenance-admission']['spec']['schedule'], '47 * * * *')
-        for name, bound in (('hestia-ci-maintenance-admission', 1380),
-                            ('hestia-ci-maintenance-recovery', 50)):
-            job = jobs[name]
-            self.assertEqual(job['metadata']['namespace'], 'ci-maintenance')
-            self.assertEqual(job['spec']['jobTemplate']['spec']['activeDeadlineSeconds'], bound)
-            template = job['spec']['jobTemplate']['spec']['template']
-            self.assertNotIn('ci.brmartin.co.uk/job', template['metadata']['labels'])
-            self.assertNotIn('ci.brmartin.co.uk/maintenance', template['metadata']['labels'])
-            pod = template['spec']
-            self.assertNotIn('hostPID', pod)
-            self.assertTrue(pod['securityContext']['runAsNonRoot'])
-            self.assertTrue(all('hostPath' not in v for v in pod['volumes']))
-            container, = pod['containers']
-            self.assertEqual(container['securityContext']['capabilities']['drop'], ['ALL'])
-            self.assertTrue(container['securityContext']['readOnlyRootFilesystem'])
-            self.assertFalse(container['securityContext']['allowPrivilegeEscalation'])
-            self.assertIn({'name': 'credential', 'mountPath': '/credential', 'readOnly': True}, container['volumeMounts'])
-            policy, = [v for v in pod['volumes'] if v['name'] == 'policy']
-            self.assertTrue(any(o['kind'] == 'ConfigMap' and o['metadata']['namespace'] == 'ci-maintenance'
-                                and o['metadata']['name'] == policy['configMap']['name'] for o in self.objects))
+        self.assertEqual(sorted(jobs), ['hestia-ci-cache-retention', 'hestia-ci-pod-reaper'])
+        namespaces = {o['metadata']['name']: o for o in self.objects if o['kind'] == 'Namespace'}
+        self.assertNotIn('ci-maintenance', namespaces)
+        self.assertEqual(namespaces['ci-maintenance-worker']['metadata']['labels']['pod-security.kubernetes.io/enforce'], 'privileged')
+        self.assertFalse(any(o['kind'] == 'ConfigMap' and o['metadata']['name'] == 'hestia-ci-maintenance-state'
+                             for o in self.objects))
         worker = jobs['hestia-ci-cache-retention']['spec']['jobTemplate']['spec']['template']['spec']
         self.assertFalse(worker['hostPID'])
         self.assertFalse(worker['shareProcessNamespace'])
@@ -98,49 +72,31 @@ class RunnerConfigTests(unittest.TestCase):
             {'name': 'builds', 'hostPath': {'path': '/var/lib/ci-builds-nocow', 'type': 'Directory'}},
             {'name': 'cache', 'hostPath': {'path': '/var/lib/ci-cache-nocow', 'type': 'Directory'}}])
         self.assertEqual(jobs['hestia-ci-cache-retention']['metadata']['namespace'], 'ci-maintenance-worker')
-        namespaces = {o['metadata']['name']: o for o in self.objects if o['kind'] == 'Namespace'}
-        self.assertEqual(namespaces['ci-maintenance-worker']['metadata']['labels']['pod-security.kubernetes.io/enforce'], 'privileged')
         accounts = {(o['metadata']['namespace'], o['metadata']['name']) for o in self.objects if o['kind'] == 'ServiceAccount'}
         self.assertIn(('ci-maintenance-worker', 'hestia-ci-maintenance-worker'), accounts)
         self.assertNotIn(('ci', 'hestia-ci-maintenance-worker'), accounts)
         policy, = [v for v in worker['volumes'] if v['name'] == 'policy']
-        for control in ('hestia-ci-maintenance-admission', 'hestia-ci-maintenance-recovery'):
-            control_pod = jobs[control]['spec']['jobTemplate']['spec']['template']['spec']
-            control_policy, = [v for v in control_pod['volumes'] if v['name'] == 'policy']
-            self.assertEqual(policy['configMap']['name'], control_policy['configMap']['name'])
-        self.assertTrue(any(o['kind'] == 'ConfigMap' and o['metadata']['namespace'] == 'ci-maintenance-worker'
-                            and o['metadata']['name'] == policy['configMap']['name'] for o in self.objects))
+        policy_map, = [o for o in self.objects if o['kind'] == 'ConfigMap'
+                       and o['metadata']['namespace'] == 'ci-maintenance-worker'
+                       and o['metadata']['name'] == policy['configMap']['name']]
+        self.assertEqual(sorted(policy_map['data']), ['cache-retention.py'])
         self.assertFalse(any('secret' in v for v in worker['volumes']))
         self.assertEqual(worker['serviceAccountName'], 'hestia-ci-maintenance-worker')
-        for role in [o for o in self.objects if o['kind'] == 'Role' and o['metadata']['name'].startswith('hestia-ci-maintenance')]:
-            for rule in role['rules']:
-                self.assertNotIn('secrets', rule['resources'])
-                self.assertTrue(set(rule['verbs']) <= {'get', 'list', 'update'})
-                if 'configmaps' in rule['resources']:
-                    self.assertEqual(role['metadata']['namespace'], 'ci-maintenance')
-                    self.assertEqual(rule['resourceNames'], ['hestia-ci-maintenance-state'])
-        for binding in [o for o in self.objects if o['kind'] == 'RoleBinding' and o['metadata']['namespace'] == 'ci-maintenance']:
-            self.assertTrue(all(s['namespace'] == 'ci-maintenance' or
-                                s['namespace'] == 'ci-maintenance-worker' and s['name'] in {'hestia-ci-maintenance-worker'}
-                                for s in binding['subjects']))
-        state_binding, = [o for o in self.objects if o['kind'] == 'RoleBinding' and o['metadata']['name'] == 'hestia-ci-maintenance-state']
-        self.assertIn({'kind': 'ServiceAccount', 'name': 'hestia-ci-maintenance-worker', 'namespace': 'ci-maintenance-worker'}, state_binding['subjects'])
         roles = {(o['metadata']['namespace'], o['metadata']['name']): o for o in self.objects if o['kind'] == 'Role'}
-        for binding in [o for o in self.objects if o['kind'] == 'RoleBinding' and o['metadata']['namespace'] in ('ci-maintenance', 'ci-maintenance-worker')]:
-            self.assertTrue(all(s.get('namespace') != 'ci' for s in binding['subjects']))
-        observer = roles['ci-maintenance-worker', 'hestia-ci-maintenance-observer']
         bindings = [o for o in self.objects if o['kind'] == 'RoleBinding']
-        for identity, namespaces in ((('ci-maintenance-worker', 'hestia-ci-maintenance-worker'), ('ci', 'ci-maintenance-worker')),
-                                     (('ci-maintenance', 'hestia-ci-maintenance-admission'), ('ci', 'ci-maintenance', 'ci-maintenance-worker')),
-                                     (('ci-maintenance', 'hestia-ci-maintenance-recovery'), ('ci', 'ci-maintenance', 'ci-maintenance-worker'))):
-            for namespace in namespaces:
-                granted = [roles[namespace, b['roleRef']['name']] for b in bindings
-                           if b['metadata']['namespace'] == namespace and any(
-                               (s.get('namespace'), s.get('name')) == identity for s in b['subjects'])]
-                self.assertTrue(any('pods' in rule['resources'] and 'list' in rule['verbs']
-                                    for role in granted for rule in role['rules']), (identity, namespace))
-        self.assertEqual(observer['rules'], [{'apiGroups': [''], 'resources': ['pods'], 'verbs': ['list']},
-                                             {'apiGroups': ['batch'], 'resources': ['jobs'], 'verbs': ['get']}])
+        identity = ('ci-maintenance-worker', 'hestia-ci-maintenance-worker')
+        for namespace in ('ci', 'ci-maintenance-worker'):
+            granted = [roles[namespace, b['roleRef']['name']] for b in bindings
+                       if b['metadata']['namespace'] == namespace and any(
+                           (s.get('namespace'), s.get('name')) == identity for s in b['subjects'])]
+            self.assertTrue(granted, namespace)
+            self.assertTrue(all(rule == {'apiGroups': [''], 'resources': ['pods'], 'verbs': ['list']}
+                                for role in granted for rule in role['rules']))
+        for role in roles.values():
+            if role['metadata']['name'] == 'hestia-ci-maintenance-worker':
+                self.assertTrue(all('secrets' not in rule['resources'] and 'configmaps' not in rule['resources']
+                                    for rule in role['rules']))
+
     def test_internal_metrics_service_and_policy(self):
         service, = [o for o in self.objects if o["kind"] == "Service"]
         policy, = [o for o in self.objects if o["kind"] == "CiliumNetworkPolicy"]
