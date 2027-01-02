@@ -8,9 +8,10 @@ spec:
   timeZone: Etc/UTC
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 30
-  # Preserve exact terminal holders for the entire 45-minute recovery horizon.
+  # Preserve exact successful terminal holders for the 90-minute holder
+  # lookback (hourly admission); keep only the recent failed attempts.
   successfulJobsHistoryLimit: 90
-  failedJobsHistoryLimit: 90
+  failedJobsHistoryLimit: 3
   suspend: false
   jobTemplate:
     spec:
