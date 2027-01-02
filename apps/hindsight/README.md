@@ -76,7 +76,7 @@ commit, let Flux reconcile.
 
 | Role | Slug | Notes |
 |---|---|---|
-| LLM | `qwen/qwen4-35b-a3b` | $0.02/$0.15 per M at selection (promo; list $0.06/$0.36); 1M ctx; 65,536 max output; JSON-schema structured outputs; best stand-alone quality/cost on Hindsight's leaderboard (86.8% quality, $18/1k cases) |
+| LLM | `qwen/qwen4-35b-a3b` with `:floor` | $0.02/$0.15 per M at selection (promo; list $0.06/$0.36); 1M ctx; 65,536 max output; JSON-schema structured outputs; best stand-alone quality/cost on Hindsight's leaderboard (86.8% quality, $18/1k cases). `:floor` price-sorts the model's many OpenRouter endpoints and admits flex endpoints; the other roles deliberately omit it (no meaningful endpoint price competition) |
 | Decision model | `typesafe/jev-1.16` via `typesafe` provider | OpenRouter's TypeSafe-compatible System One alias (`https://openrouter.ai/api/v1/systemone`; base URL override `https://openrouter.ai/api`); Jev's 32k window vs 26k default request ceiling; ~$0.021/M input. Reflect and mental-model refresh use it, so Qwen4 only writes; traces label provider `typesafe`. A native `openrouter` provider is requested upstream (#7923) |
 | Embeddings | `perplexity/pplx-embed-v1-0.6b` | **$0.004/M**; 32K ctx; 1024-dim; sole provider Perplexity through OpenRouter; Hindsight's documented default for its `openrouter` embedding provider |
 | Reranker | `mongodb/rerank-3-lite` | **$0.02/M tokens**; 32K ctx; equal-cost alt `cohere/rerank-5-fast`. With the decision model configured, recall reranking is served by the decision model instead (startup log: "Reranker: replaced by the decision model in recall"); this slug remains for paths that still call the reranker |

@@ -59,7 +59,7 @@ spec:
         # Model roles all on the dedicated labelled OpenRouter key
         # (HINDSIGHT_API_LLM_API_KEY); embeddings/reranker keys fall back to it.
         HINDSIGHT_API_LLM_PROVIDER: openrouter
-        HINDSIGHT_API_LLM_MODEL: qwen/qwen4-35b-a3b
+        HINDSIGHT_API_LLM_MODEL: "qwen/qwen4-35b-a3b:floor"
         # Decision model through OpenRouter's TypeSafe-compatible System One
         # alias (POST https://openrouter.ai/api/v1/systemone). Hindsight 1.4.1
         # has no native `openrouter` decision provider (#7923); its `typesafe`
