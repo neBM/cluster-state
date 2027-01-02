@@ -110,6 +110,13 @@ def test_cache_retention_warning(module: ModuleType) -> None:
         if not checks.errors:
             raise AssertionError('cache retention unsafe warning mutation accepted')
         rule[field] = old
+    deletes = document['deleteRules']
+    removed = deletes.pop()
+    checks = module.Checks()
+    module.validate_cache_retention_alert(document, checks)
+    if not checks.errors:
+        raise AssertionError('missing retired maintenance deleteRules entry accepted')
+    deletes.append(removed)
     print('PASS cache retention warning contract and mutations')
     query = rule['data'][0]['model']
     original = query['expr']

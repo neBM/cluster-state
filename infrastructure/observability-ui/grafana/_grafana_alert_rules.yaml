@@ -3,6 +3,9 @@ apiVersion: 1
 deleteRules:
   - orgId: 1
     uid: restic-critical-pvc-backup-stale-api
+  # Retire the pause/drain state-machine warning with the retired CronJobs.
+  - orgId: 1
+    uid: hestia-ci-maintenance-recovery-api
 groups:
     - orgId: 1
       name: etcd-health
