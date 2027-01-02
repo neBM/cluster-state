@@ -320,7 +320,10 @@ class ResticManifests(unittest.TestCase):
         alerting, = [doc for (kind, name), doc in grafana.items() if kind == "ConfigMap" and name.startswith("grafana-alerting-")]
         rules = yaml.safe_load(alerting["data"]["rules.yaml"])
         self.assertEqual(rules["apiVersion"], 1)
-        self.assertEqual(rules.get("deleteRules"), [{"orgId": 1, "uid": "restic-critical-pvc-backup-stale-api"}])
+        self.assertEqual(rules.get("deleteRules"), [
+            {"orgId": 1, "uid": "restic-critical-pvc-backup-stale-api"},
+            {"orgId": 1, "uid": "hestia-ci-maintenance-recovery-api"},
+        ])
         uids = [rule["uid"] for group in rules["groups"] for rule in group["rules"]]
         self.assertEqual(uids.count("restic-backup-stale-api"), 1)
         self.assertNotIn("restic-critical-pvc-backup-stale-api", uids)

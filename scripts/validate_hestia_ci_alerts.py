@@ -144,6 +144,10 @@ def validate_cache_retention_alert(document: dict[str, Any], checks: Checks) -> 
     retired = [r for g in document.get('groups', []) for r in g.get('rules', [])
                if r.get('uid') == 'hestia-ci-maintenance-recovery-api']
     checks.equal(len(retired), 0, 'retired pause/drain recovery rule count')
+    deletes = document.get('deleteRules', [])
+    checks.true(type(deletes) is list and any(
+        type(d) is dict and d.get('orgId') == 1 and d.get('uid') == 'hestia-ci-maintenance-recovery-api'
+        for d in deletes), 'retired maintenance recovery deleteRules entry')
     if len(rules) != 1:
         return
     rule = rules[0]
