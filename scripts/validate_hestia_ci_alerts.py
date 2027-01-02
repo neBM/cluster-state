@@ -137,37 +137,41 @@ def validate_alert(document: dict[str, Any], checks: Checks) -> None:
     checks.equal(threshold.get("model", {}).get("type"), "threshold", "alert threshold type")
 
 
-def validate_maintenance_alert(document: dict[str, Any], checks: Checks) -> None:
+def validate_cache_retention_alert(document: dict[str, Any], checks: Checks) -> None:
     rules = [r for g in document.get('groups', []) for r in g.get('rules', [])
-             if r.get('uid') == 'hestia-ci-maintenance-recovery-api']
-    checks.equal(len(rules), 1, 'maintenance warning rule count')
+             if r.get('uid') == 'hestia-ci-cache-retention-api']
+    checks.equal(len(rules), 1, 'cache retention warning rule count')
+    retired = [r for g in document.get('groups', []) for r in g.get('rules', [])
+               if r.get('uid') == 'hestia-ci-maintenance-recovery-api']
+    checks.equal(len(retired), 0, 'retired pause/drain recovery rule count')
     if len(rules) != 1:
         return
     rule = rules[0]
-    checks.equal(rule.get('labels'), {'severity': 'warning'}, 'maintenance notify-only severity')
-    checks.equal(rule.get('noDataState'), 'Alerting', 'maintenance missing metrics')
-    checks.equal(rule.get('execErrState'), 'Alerting', 'maintenance query errors')
-    checks.equal(rule.get('isPaused'), False, 'maintenance warning enabled')
-    checks.equal(rule.get('for'), '1m', 'maintenance warning delay')
+    checks.equal(rule.get('labels'), {'severity': 'warning'}, 'cache retention notify-only severity')
+    checks.equal(rule.get('noDataState'), 'Alerting', 'cache retention missing metrics')
+    checks.equal(rule.get('execErrState'), 'Alerting', 'cache retention query errors')
+    checks.equal(rule.get('isPaused'), False, 'cache retention warning enabled')
+    checks.equal(rule.get('for'), '1m', 'cache retention warning delay')
     data = rule.get('data', [])
-    checks.equal([d.get('refId') for d in data], ['A', 'C'], 'maintenance warning data')
+    checks.equal([d.get('refId') for d in data], ['A', 'C'], 'cache retention warning data')
     if len(data) != 2:
         return
     expression = normalized(data[0].get('model', {}).get('expr'))
-    checks.equal(expression.count('namespace=~"ci|ci-maintenance|ci-maintenance-worker"'), 9,
-                 'maintenance worker and controller namespace coverage')
+    checks.equal(expression.count('namespace="ci-maintenance-worker"'), 9,
+                 'cache retention worker namespace coverage')
     for required in ('kube_job_status_start_time',
                      'max by(namespace, job_name, owner_name) (kube_job_owner',
                      'owner_is_controller="true"', 'job="kubernetes-service-endpoints"',
                      'kube_job_failed', 'kube_job_complete',
                      'unless on(namespace, owner_name)', '>= on(namespace, owner_name)',
-                     'kube_cronjob_status_last_successful_time', 'namespace="ci-maintenance"',
-                     'cronjob="hestia-ci-maintenance-recovery"', 'or vector(1000000)', '> bool 180'):
-        checks.true(required in expression, 'maintenance warning missing ' + required)
+                     'owner_name="hestia-ci-cache-retention"'):
+        checks.true(required in expression, 'cache retention warning missing ' + required)
     checks.true('kube_job_status_failed' not in expression,
-                'maintenance warning must decide from the latest attempt, not retained failure counts')
+                'cache retention warning must decide from the latest attempt, not retained failure counts')
+    checks.true('hestia-ci-maintenance' not in expression and 'kube_cronjob_status_last_successful_time' not in expression,
+                'cache retention warning must not reference the retired maintenance state machine')
     checks.equal(data[1].get('model', {}).get('conditions'),
-                 [{'evaluator': {'params': [0], 'type': 'gt'}}], 'maintenance warning threshold')
+                 [{'evaluator': {'params': [0], 'type': 'gt'}}], 'cache retention warning threshold')
 
 
 def validate_wiring(root: Path, checks: Checks) -> None:
@@ -198,7 +202,7 @@ def validate(root: Path) -> list[str]:
         checks.errors.append("Grafana alert rules must be a mapping")
         return checks.errors
     validate_alert(document, checks)
-    validate_maintenance_alert(document, checks)
+    validate_cache_retention_alert(document, checks)
     try:
         validate_wiring(root, checks)
     except OSError as exc:

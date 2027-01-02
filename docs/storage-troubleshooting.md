@@ -142,109 +142,44 @@ restore each registration's prior pause/tag/untagged state. Validate locally wit
 
 ## Hestia CI cache and workspace retention
 
-### Runner2 acquisition admission and independent restoration
+### Idle-gated retention (no pause/drain state machine)
 
-The hourly minute47 unprivileged `ci-maintenance/hestia-ci-maintenance-admission` Job pauses
-Runner2 only after a fresh independent-recovery heartbeat and durable named-CAS
-pause intent. The control reuses the admission service account and credential;
-the worker never receives that credential.
-A preexisting pause is preserved with zero writes. Accepted work
-drains naturally for up to 20 minutes; no accepted job cancellation or manager
-signal is used. Runner2 jobs are queried with GitLab's supported scalar status
-filter for all nine nonterminal statuses: created, waiting_for_resource, preparing,
-waiting_for_callback, pending, manual, scheduled, then running (including native
-prepare), then canceling. Idle requires complete pagination for every filter,
-bounded to 100 pages each; missing/invalid pagination or ignored filters refuse.
-Completed job history is not scanned. The complete CI Pod snapshot must also show
-Hestia idle: Running/Pending jobs positively assigned to heracles/nyx are exempt
-because their hostPaths are node-local. Unassigned/Hestia/unknown-node active jobs,
-terminating jobs and unknown phases still block; ARM Runner3 is not paused daily.
+The pause/drain/restoration state machine was retired: there is no `ci-maintenance`
+namespace, state ConfigMap, admission/recovery CronJob, Runner2 pause, or GitLab
+maintenance credential. The single `ci-maintenance-worker/hestia-ci-cache-retention`
+Job is the whole maintenance loop, and it cleans only when Hestia is idle.
 
-The privileged worker must win ADMITTED-to-CLAIMED for its exact native scheduled
-Job and Pod UID, and checks the current claim/deadline before every candidate.
-Its original 30-minute Job deadline is unchanged: draining consumes that budget.
-All old mount/open/device/snapshot/API guards remain, including immediately before
-the single UV-owner-native pressure backstop described below.
+- CI job pods keep their required hostname anti-affinity over `ci` and
+  `ci-maintenance-worker` against `ci.brmartin.co.uk/job=true`, so while the
+  retention pod (carrying that label) is scheduled on Hestia, no CI job pod can be
+  scheduled there. The retention pod itself has no anti-affinity and keeps
+  `nodeSelector kubernetes.io/hostname=hestia`: it schedules even while CI is
+  active, reads the CI Pod list through the Kubernetes API, and prints
+  `SKIP: ...` and exits 0 without touching host files if any CI pod is Running on
+  a Hestia/unknown node, Pending already assigned to one, or
+  terminating/unknown-phase. An unscheduled Pending pod (empty nodeName) does not
+  block: the CI-side hostname anti-affinity keeps it off Hestia while the
+  retention pod exists. Active pods positively assigned to the node-local remote
+  nodes `heracles`/`nyx`/`hades` are exempt; nonterminating Failed/Succeeded pods
+  are inactive.
+- The gate is re-checked immediately before every candidate deletion and fails
+  closed (job failure) if an active CI pod appears mid-run; only a clean Busy at
+  the initial gate exits 0. All mount/open/device/snapshot/API guards remain,
+  including immediately before the single UV-owner-native pressure backstop.
+- The CronJob fires hourly at minute 47 UTC with concurrencyPolicy Forbid,
+  startingDeadlineSeconds 1800 and activeDeadlineSeconds 1800; a skipped run does
+  not retry until the next hour. `ttlSecondsAfterFinished: 300` promptly removes
+  the finished pod because a finished `job=true` pod still blocks Hestia CI
+  scheduling through the CI-side anti-affinity.
 
-The independent minutely `ci-maintenance/hestia-ci-maintenance-recovery` Job has a 45-second
-execution / 50-second native deadline. It CAS-seals future claims, then requires
-exact terminal Pod and terminated-container evidence for the coordinator, any
-claimed worker, and a prior restoration holder before baseline restoration.
-Unclaimed workers cannot pass a sealed CAS and need not retire first. FailureTarget,
-deletion, deadline expiry, missing Pods and NotReady nodes are not retirement proof.
-Retain 90 successful recovery Jobs (the holder lookback) and only the recent
-failed attempts; do not add a short TTL.
-The next operation also waits for the previous restoration holder to retire.
-
-State is deliberately **metadata-only in Git** (`ssa: Merge`, prune disabled).
-Before activation the operator must qualify Flux field ownership, create dynamic
-`data["state.json"]` explicitly using schema1, the exact ConfigMap UID, runner2,
-heartbeat0, phaseIDLE, operationnull and gc_holdernull. There is no automatic
-missing-state bootstrap or baseline-false default. The ConfigMap UID and schema
-are the state identity; a legacy `policy` field is rejected, and routine
-policy-bundle changes require no state migration. An incompatible state-schema
-change requires a closed, reconciled operation and explicit operator migration;
-never reset a live latch.
-Controls alone mount the separately provisioned immutable token Secret read-only;
-no Secret API permissions are granted. Token rotation must update the declared
-expiry bound before expiry.
-
-`Hestia CI Maintenance Recovery Unhealthy` is a **warning**, routed by the existing
+`Hestia CI Cache Retention Unhealthy` is a **warning**, routed by the existing
 notify-only policy (delivered directly to Matrix, no agent run). It detects a
-latest-failed controller/worker Job attempt, or missing or stale independent
-successful runs (180 seconds), including credential/API errors. A later
-successful Job of the same owner CronJob supersedes older retained failures, so
-stale failed Jobs cannot latch the alert; delete retained terminal Jobs only as
-cleanup, never as the condition for clearing it.
-The in-state heartbeat refuses new pauses after150 seconds. At45 minutes an
-unclosed operation latches ALERT; ALERT refuses new cleanup/pauses and recovery
-Jobs fail visibly. An HTTP PUT timeout or crash with an unacknowledged durable
-write intent is remote-effect-unknown: latch ALERT, do not issue speculative PUTs.
-A readback alone cannot rule out a delayed write. Idempotent GET observations
-(state reads, Pod snapshots and GitLab reads) are retried up to three times on
-transient transport failures within the existing execution deadlines. A state
-CAS whose PUT response is lost is confirmed by reading back the exact intended
-transition (ignoring only the heartbeat stamp); an unchanged state plus a
-heartbeat race is retried from the fresh revision. Effect PUTs are never retried,
-so an unacknowledged pause/restore remains remote-effect-unknown and still
-latches ALERT. The operator must establish
-remote request quiescence, exact owner retirement and actual Runner2 baseline,
-then explicitly reconcile the same state. Never delete the ConfigMap to silence
-the warning. Ordinary acknowledged pause plus coordinator failure restores through
-the independent Job; failed cleanup remains `cleanup-failed` even after restoration.
-
-#### Operator reconciliation of a latched ALERT
-
-`phase: ALERT` is terminal for both controls: `recover` refuses (`MAINTENANCE
-REFUSED: latched ALERT; operator reconciliation required`) and `coordinate`
-refuses (`operation not closed`), so Runner2 stays paused and every amd64 CI job
-queues instance-wide. The latch clears only through operator action. The
-recurring cause is `recovery-api-or-credential-unavailable`: the per-minute
-`recover` could not reach GitLab (5 s per-attempt HTTP timeout across three
-bounded read attempts) while an operation was open; after the blip passes the
-latch remains even though the API is healthy.
-Sequence that clears it:
-
-1. Establish remote request quiescence: the operation's coordinator pod is
-   terminal (Succeeded/Failed) and its worker pod is absent or terminal, and
-   the GitLab token in `ci-maintenance/hestia-ci-maintenance-gitlab` answers
-   `GET /runners/2`.
-2. Restore the actual Runner2 baseline. The schema always records
-   `baseline: false` (unpaused): `PUT /runners/2 {"paused": false}` with that
-   token and confirm the `paused: false` readback.
-3. Collapse the state to the clean idle baseline — the shape
-   `reap_stale_holder` writes. Keep `schema`, `uid` (must still equal the
-   ConfigMap UID) and `runner`; set `phase: IDLE`, `operation: null`,
-   `gc_holder: null`, `heartbeat: now`. Patch only `data["state.json"]` of
-   `ci-maintenance/hestia-ci-maintenance-state`; never delete or recreate the
-   ConfigMap (its UID identifies the state; `validate()` rejects replacements).
-4. Verify recovery resumes: the next minutely
-   `hestia-ci-maintenance-recovery` Job completes (not Failed), `heartbeat`
-   advances, and a queued amd64 job starts. The next hourly `:47` admission
-   then runs a normal pause/drain/restore cycle.
-
-Native metric selectors, warning delivery and scheduled failure behavior must be
-qualified by the release owner before enabling effects; fixtures are not that proof.
+latest-failed `hestia-ci-cache-retention` Job attempt; a later successful Job of
+the same owner CronJob supersedes older retained failures, so stale failed Jobs
+cannot latch the alert. Delete retained terminal Jobs only as cleanup, never as the
+condition for clearing it. Native metric selectors, warning delivery and scheduled
+failure behavior must be qualified by the release owner before enabling effects;
+fixtures are not that proof.
 
 A separate GitOps CronJob maintains the hostPath workspace/cache, not the
 Pod-owned graphroot:
@@ -273,22 +208,17 @@ The worker uses the qualified official UV 0.11.26/Python 3.14 image pinned to
 `ghcr.io/astral-sh/uv@sha256:d21c2dd538d409d050027f67cd09f0b84882cf59072cf77720b15e21f3fe6af5`
 and direct `/usr/local/bin/python3 -B /policy/cache-retention.py`. The worker retains its host
 privileges and writable host roots; its dedicated service account and policy bundle live only in the
-GitOps-owned privileged-PSA `ci-maintenance-worker` namespace. Its cross-namespace
-bindings allow listing CI Pods and get/update only the named
-`ci-maintenance/hestia-ci-maintenance-state`; its local observer can list Pods and
-read Jobs for identity. It has no GitLab credential. Controls, state and the future
-token Secret remain in restricted `ci-maintenance`. Controls only observe Pods/Jobs
-in all three namespaces and update named state; no Secret API or workload writes.
-The existing CI role is unchanged and has no binding into either new namespace:
-its create/exec authority in `ci` cannot select or exec the worker/control SAs
-there. Before replacement credentials or activation, qualify native negative SARs
-for state/Secret and Pod create/exec in both namespaces, and read back actual Pod
-service accounts, namespaces and policy bundles. Source fixtures are not live proof.
+GitOps-owned privileged-PSA `ci-maintenance-worker` namespace. Its RoleBindings grant only Pod list
+in `ci` and in `ci-maintenance-worker` (no ConfigMap, Secret, Job or write permission); it has no
+GitLab credential. The existing CI role is unchanged and has no binding into
+`ci-maintenance-worker`: its create/exec authority in `ci` cannot select or exec
+the worker SA there. Source fixtures are not live proof.
 This closes the direct Kubernetes API/SA-selection/exec path, not the preexisting
 host trust boundary: malicious privileged node-root CI remains outside this claim.
 
-CI job templates and the worker both require hard hostname anti-affinity
-over exactly `ci` and `ci-maintenance-worker`, retaining the same CI-label selector.
+CI job templates require hard hostname anti-affinity over exactly `ci` and
+`ci-maintenance-worker`, retaining the same CI-label selector; the retention pod
+carries the `ci.brmartin.co.uk/job=true` label but no affinity of its own.
 Before merge/Flux reconciliation, the release owner must pause new acquisition on
 both Runner2 and Runner3 and let every accepted job finish naturally, then perform
 the routine GitOps manager template rollout. Read back effective generated config
@@ -298,16 +228,17 @@ capacity/deadline change or imperative manager workaround is authorized.
 
 Cache retention independently validates
 complete CI and worker-namespace Pod lists before its combined UID/conflict fence.
-The maintenance
-Pod's UID/labels/Hestia assignment must match and its phase must be Running.
-Hard CI-label hostname anti-affinity blocks new CI scheduling on Hestia. Other
-Running or Pending CI Pods block cleanup unless positively assigned to the known
-remote nodes `heracles` or `nyx`. Unassigned Pods, unknown nodes or phases,
-terminating CI Pods (including remote ones), invalid identities, duplicate UIDs,
-and incomplete or malformed lists fail closed. Nonterminating Failed/Succeeded
-Pods remain nonactive. Only this maintenance Pod's initial Pending observation is
-retried (15 fresh observations, 2 seconds apart); every observation checks for
-conflicts again. The cache-retention API fence is checked before each deletion.
+The maintenance Pod's UID/labels/Hestia assignment must match and its phase must be
+Running. Unassigned Pending CI Pods are ignored (the CI-side anti-affinity holds
+them off Hestia while this pod is present). Running/Pending CI Pods not positively
+assigned to the known remote nodes `heracles`/`nyx`/`hades`, terminating or
+unknown-phase CI Pods, invalid identities, duplicate UIDs, and incomplete or
+malformed lists raise Busy at the initial gate (print `SKIP:`, exit 0) and fail
+closed as Refuse when re-checked before a deletion. Nonterminating
+Failed/Succeeded Pods remain nonactive. Only this maintenance Pod's initial Pending
+observation is retried (15 fresh observations, 2 seconds apart); every observation
+checks for conflicts again. The cache-retention API fence is checked before each
+deletion.
 
 This node-local exemption relies on the current local XFS CI hostPaths and
 Kubedock **0.20.3** without a custom `POD_TEMPLATE`: child Pods use an empty
@@ -366,27 +297,27 @@ UV. Namespace-init teardown kills/waits for namespace children before init exits
 the existing all-container terminal recovery fence therefore includes the native
 child boundary. If bounded reap cannot prove retirement, the worker fails and
 relies on that kernel containment; it does not claim child retirement. No new
-capability, runtime mount or sidecar is added. This is path-based native deletion
-under maintained scheduler/claimed-pause writer exclusion, not descriptor-relative
-UV removal or malicious-host-root race resistance. Actual host-proc visibility,
-PID-namespace retirement and default-lock behavior in this exact image require
-native release qualification. Before activation also verify effective UV root
-custody/overrides, external cache-symlink dependents, root recreation ownership and
-SELinux, and the unchanged pause/drain/restoration gates. The administrator token
-remains revoked/absent until the release owner completes those checks.
+capability, runtime mount or sidecar is added. This is path-based native deletion under the maintained scheduler exclusion while
+the job=true retention Pod occupies Hestia, not descriptor-relative UV removal or
+malicious-host-root race resistance. Actual host-proc visibility, PID-namespace
+retirement and default-lock behavior in this exact image require native release
+qualification. Before activation also verify effective UV root custody/overrides,
+external cache-symlink dependents, root recreation ownership and SELinux, and the
+idle gate. The retired maintenance GitLab token/Secret are gone; revoke that
+GitLab token.
 
 ```bash
 kubectl get cronjobs,jobs -n ci-maintenance-worker -l app=hestia-ci-cache-retention
 kubectl logs -n ci-maintenance-worker -l app=hestia-ci-cache-retention --tail=100
-python3 scripts/test_hestia_ci_admission.py
 python3 scripts/test_hestia_ci_retention.py
 python3 scripts/test_hestia_ci_gate.py
 ```
 
 The ConfigMap helper defaults to a dry run; the CronJob explicitly supplies
 `--execute`. A one-off dry-run Pod must retain the same service account,
-downward-API identity, labels, anti-affinity, private PID namespace and narrow mounts, omitting
-only `--execute`. There are no production path overrides or force/bypass flags.
+downward-API identity, labels, nodeSelector, private PID namespace and narrow
+mounts, omitting only `--execute`. There are no production path overrides or
+force/bypass flags.
 Use the approved retention owner rather than raw recursive deletion.
 
 ## SeaweedFS Sideloaded Server Images

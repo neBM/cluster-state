@@ -95,35 +95,35 @@ def mutation(
     print(f"PASS mutation {name}")
 
 
-def test_maintenance_warning(module: ModuleType) -> None:
+def test_cache_retention_warning(module: ModuleType) -> None:
     document = module.yaml.safe_load((ROOT / 'infrastructure/observability-ui/grafana/_grafana_alert_rules.yaml').read_text())
     checks = module.Checks()
-    module.validate_maintenance_alert(document, checks)
+    module.validate_cache_retention_alert(document, checks)
     if checks.errors:
         raise AssertionError(checks.errors)
-    rule = next(r for g in document['groups'] for r in g['rules'] if r['uid'] == 'hestia-ci-maintenance-recovery-api')
+    rule = next(r for g in document['groups'] for r in g['rules'] if r['uid'] == 'hestia-ci-cache-retention-api')
     for field, value in (('labels', {'severity': 'critical'}), ('noDataState', 'OK')):
         old = rule[field]
         rule[field] = value
         checks = module.Checks()
-        module.validate_maintenance_alert(document, checks)
+        module.validate_cache_retention_alert(document, checks)
         if not checks.errors:
-            raise AssertionError('maintenance unsafe warning mutation accepted')
+            raise AssertionError('cache retention unsafe warning mutation accepted')
         rule[field] = old
-    print('PASS maintenance warning contract and mutations')
+    print('PASS cache retention warning contract and mutations')
     query = rule['data'][0]['model']
     original = query['expr']
     for mutated, label in (
-        (original.replace('ci|ci-maintenance|ci-maintenance-worker', 'ci|ci-maintenance'),
-         'maintenance worker namespace omission accepted'),
+        (original.replace('namespace="ci-maintenance-worker"', 'namespace="ci-maintenance"', 1),
+         'cache retention worker namespace omission accepted'),
         (original.replace('kube_job_failed', 'kube_job_status_failed'),
-         'maintenance latch regression (retained failure count) accepted'),
+         'cache retention latch regression (retained failure count) accepted'),
         (original.replace('unless on(namespace, owner_name)', 'unless on(namespace)'),
-         'maintenance per-owner suppression widening accepted'),
+         'cache retention per-owner suppression widening accepted'),
     ):
         query['expr'] = mutated
         checks = module.Checks()
-        module.validate_maintenance_alert(document, checks)
+        module.validate_cache_retention_alert(document, checks)
         if not checks.errors:
             raise AssertionError(label)
     query['expr'] = original
@@ -131,7 +131,7 @@ def test_maintenance_warning(module: ModuleType) -> None:
 
 def main() -> int:
     module = load_validator()
-    test_maintenance_warning(module)
+    test_cache_retention_warning(module)
     clean = run(ROOT)
     if clean.returncode:
         raise AssertionError(f"canonical desired state rejected:\n{clean.stdout}{clean.stderr}")

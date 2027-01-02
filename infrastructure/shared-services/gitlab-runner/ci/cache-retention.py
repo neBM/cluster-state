@@ -26,6 +26,10 @@ class Refuse(RuntimeError):
     pass
 
 
+class Busy(Refuse):
+    """The idle gate found CI activity on Hestia; skip now, fail closed later."""
+
+
 def pod_gate(payload, self_uid):
     # Identity/completeness fence for the maintenance worker; only Pending retries.
     if type(payload) is not dict or type(payload.get('items')) is not list:
@@ -58,11 +62,16 @@ def pod_gate(payload, self_uid):
             seen, pending = True, phase == 'Pending'
         elif labels.get('ci.brmartin.co.uk/job') == 'true':
             if meta.get('deletionTimestamp') or phase not in {'Running', 'Pending', 'Failed', 'Succeeded'}:
-                raise Refuse(f'terminating or unknown-phase CI Pod: {name}')
+                raise Busy(f'terminating or unknown-phase CI Pod: {name}')
             # Current CI hostPaths are node-local; Kubedock copies do not share them.
             # Only positively assigned, known remote nodes qualify for exemption.
             if phase in {'Running', 'Pending'} and node not in {'heracles', 'nyx', 'hades'}:
-                raise Refuse(f'active CI Pod: {name} ({phase})')
+                # An unscheduled Pending pod is not on Hestia yet; its own
+                # hostname anti-affinity keeps it off the node while this
+                # maintenance Pod (job=true) occupies it, so it does not block.
+                if phase == 'Pending' and node == '':
+                    continue
+                raise Busy(f'active CI Pod: {name} ({phase})')
     if not seen:
         raise Refuse('maintenance Pod absent')
     return not pending
@@ -616,20 +625,15 @@ def retain(roots, *, execute=False, now=None, used=usage, available=free_bytes,
 def main():
     if sys.argv[1:] not in ([], ['--execute']):
         raise Refuse('usage: cache-retention.py [--execute] (default: dry run)')
-    # Import the same immutable policy bundle as the separate controls. No GitLab
-    # credential or GitLab client is constructed in this privileged Pod.
-    import importlib.util
-    spec = importlib.util.spec_from_file_location('maintenance', Path(__file__).with_name('maintenance-admission.py'))
-    assert spec is not None and spec.loader is not None
-    admission = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(admission)
-    store = admission.kube_store()
-    fence = admission.WorkerFence(store, admission.self_identity(store.api))
-    fence.claim()  # CAS ownership before even scanning host roots.
+
     def gate():
-        fence.check()
-        api_gate()  # Preserve all previous complete Pod-list checks.
-    gate()
+        api_gate()  # Complete Pod-list identity and idle-gate checks.
+
+    try:
+        gate()
+    except Busy as error:
+        print(f'SKIP: {error}', flush=True)
+        return
     # Replace hostPID observation with the same host /proc mounted read-only.
     # Python stays private PID1 so all-container termination includes UV retirement.
     retain(ROOTS, execute=sys.argv[1:] == ['--execute'], gate=gate,

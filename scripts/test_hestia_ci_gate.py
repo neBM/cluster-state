@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""CI pod-gate (cross-namespace drain/admission) tests."""
+"""CI pod-gate (cross-namespace idle-gate) tests."""
+import sys
 from _ci_testkit import *  # noqa: F401,F403
 
 
@@ -114,8 +115,11 @@ class GateTests(unittest.TestCase):
                     if terminating:
                         other['metadata']['deletionTimestamp'] = 'now'
                     case['items'].append(other)
-                    allowed = not terminating and (phase in ('Failed', 'Succeeded') or
-                        phase in ('Running', 'Pending') and node in ('heracles', 'nyx', 'hades'))
+                    allowed = not terminating and (
+                        phase in ('Failed', 'Succeeded')
+                        or phase in ('Running', 'Pending') and (
+                            node in ('heracles', 'nyx', 'hades')
+                            or phase == 'Pending' and node == ''))
                     expected = 0 if allowed else 1
                     with self.subTest(node=node, phase=phase, terminating=terminating):
                         self.assertEqual(self.gate_results(case), (expected, expected))
@@ -162,6 +166,20 @@ class GateTests(unittest.TestCase):
             r.wait_for_gate(lambda: next(payloads), 'self', sleeps.append)
         self.assertEqual(sleeps, [2])
         self.assertEqual(next(payloads), self.payload())
+
+    def test_main_skips_on_busy_idle_gate(self):
+        # Idle-gated retention: a busy Hestia is a clean skip (exit 0), not a failure.
+        with patch.object(r, 'api_gate', side_effect=r.Busy('active CI Pod: job (Running)')), \
+                patch.object(sys, 'argv', ['cache-retention.py', '--execute']), \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertIsNone(r.main())
+        self.assertIn('SKIP: active CI Pod: job (Running)', output.getvalue())
+
+    def test_main_propagates_non_busy_refusal(self):
+        with patch.object(r, 'api_gate', side_effect=r.Refuse('incomplete Pod list')), \
+                patch.object(sys, 'argv', ['cache-retention.py', '--execute']):
+            with self.assertRaises(r.Refuse):
+                r.main()
 
     def test_pending_retry_bounded_and_rejections_not_retried(self):
         with contextlib.redirect_stdout(io.StringIO()):
