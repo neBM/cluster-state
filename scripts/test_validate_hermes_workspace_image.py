@@ -17,7 +17,7 @@ VALIDATION_ENTRYPOINT = ROOT / "scripts/validate_contracts.sh"
 VERIFY_HELPER = ROOT / "scripts/verify_hermes_workspace_image.sh"
 BUILDAH_IMAGE = (
     "quay.io/buildah/stable@sha256:"
-    "e4b804a8393d74c7547f7c222f39c6a69cff3407800d137934e801240ce07dbe"
+    "205b010c9432fadd33c20101349a0169a13e0fc7324b12cf7f08227c8031757c"
 )
 BUILDAH_LOGIN = (
     "printf '%s' \"$CI_REGISTRY_PASSWORD\" | buildah login "
