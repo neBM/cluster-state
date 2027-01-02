@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Bounded CI retention. No path overrides: fixtures inject paths into retain()."""
+import errno
 import hashlib
 import json
 import os
@@ -282,19 +283,26 @@ FD_SCAN_BACKOFF = 0.05
 
 
 def stat_reference(reference, attempts=FD_SCAN_ATTEMPTS, backoff=FD_SCAN_BACKOFF):
-    """stat() one /proc reference, retrying only transient EACCES from fd churn.
+    """stat() one /proc reference, retrying transient fd-churn errors.
 
     A live process (e.g. a busy torrent client) churns its fd table, so an
-    individual /proc/<pid>/fd entry can momentarily readlink EACCES even to a
-    privileged root reader. Retry a bounded number of times so that race
-    resolves instead of aborting the whole GC. A PermissionError that survives
-    every attempt still propagates: an incomplete scan is unsafe.
+    individual /proc/<pid>/fd entry can momentarily readlink EACCES or stat
+    ESTALE even to a privileged root reader. Retry a bounded number of times
+    so that race resolves instead of aborting the whole GC. A PermissionError
+    that survives every attempt still propagates: an incomplete scan is
+    unsafe. A stale file handle that survives every attempt propagates to
+    open_ids, which skips it only when its readlink target is provably
+    outside every cleanup root.
     """
     for attempt in range(1, attempts + 1):
         try:
             return reference.stat()
         except PermissionError:
             if attempt == attempts:
+                raise
+            time.sleep(backoff)
+        except OSError as error:
+            if error.errno != errno.ESTALE or attempt == attempts:
                 raise
             time.sleep(backoff)
 
@@ -325,6 +333,24 @@ def open_ids(proc=Path('/proc'), roots=()):
                         target = os.readlink(reference)
                     except OSError:
                         raise
+                    if root_paths and not any(
+                        target == root or target.startswith(root + '/')
+                        for root in root_paths
+                    ):
+                        continue
+                    raise
+                except OSError as error:
+                    if error.errno != errno.ESTALE:
+                        raise
+                    # A stale /proc/<pid>/fd handle (e.g. an open file that
+                    # was deleted on another filesystem) cannot name a live
+                    # cleanup candidate. As with EACCES, skip it only when its
+                    # readlink target is provably outside every cleanup root;
+                    # a stale handle that could be a cache file still refuses.
+                    try:
+                        target = os.readlink(reference)
+                    except OSError:
+                        raise error
                     if root_paths and not any(
                         target == root or target.startswith(root + '/')
                         for root in root_paths

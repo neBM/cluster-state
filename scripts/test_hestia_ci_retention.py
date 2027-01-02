@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """CI host-storage retention and uv-cache filesystem-safety tests."""
+import errno
 from _ci_testkit import *  # noqa: F401,F403
 
 
@@ -432,6 +433,60 @@ class RetentionTests(RetentionFixture):
         with patch.object(Path, 'stat', denied), patch.object(r.time, "sleep", lambda _seconds: None):
             with self.assertRaises(PermissionError):
                 r.open_ids(proc, roots=(self.cache,))
+
+    def test_transient_stale_fd_handle_retries_then_succeeds(self):
+        # A /proc/<pid>/fd reference can momentarily stat ESTALE during fd
+        # churn (deleted file on another filesystem); one boundary retry
+        # resolves before the scan treats it as stale.
+        path = self.candidate(self.cache, 'busy', 40)
+        opened_file = path / 'nested/data'
+        proc, references = self.fd_owner(targets=[('51', opened_file)])
+        reference = references[0]
+        original = Path.stat
+        calls = []
+        def stale(p, *args, **kwargs):
+            if p == reference:
+                calls.append(p)
+                if len(calls) == 1:
+                    raise OSError(errno.ESTALE, 'transient fd handle')
+            return original(p, *args, **kwargs)
+        with patch.object(Path, 'stat', stale), patch.object(r.time, "sleep", lambda _seconds: None):
+            ids = r.open_ids(proc)
+        self.assertEqual(calls, [reference, reference])
+        self.assertIn(r.identity(opened_file.stat()), ids)
+
+    def test_persistent_stale_fd_outside_roots_is_skipped(self):
+        # A persistent ESTALE whose readlink target is provably outside every
+        # cleanup root (e.g. a deleted torrent download) cannot be a cache
+        # file; skip it instead of aborting the whole GC.
+        outside = self.base / 'data' / 'deleted.mkv'
+        proc, references = self.fd_owner(targets=[('51', outside)])
+        reference = references[0]
+        original = Path.stat
+        def stale(p, *args, **kwargs):
+            if p == reference:
+                raise OSError(errno.ESTALE, 'Stale file handle')
+            return original(p, *args, **kwargs)
+        with patch.object(Path, 'stat', stale), patch.object(r.time, "sleep", lambda _seconds: None):
+            ids = r.open_ids(proc, roots=(self.cache,))
+        self.assertIsInstance(ids, set)
+
+    def test_persistent_stale_fd_inside_roots_still_aborts(self):
+        # Safety fence preserved: a stale fd whose target could be a cache
+        # file still refuses the scan instead of guessing.
+        inside = self.cache / 'busyfile'
+        inside.write_text('x')
+        proc, references = self.fd_owner(targets=[('51', inside)])
+        reference = references[0]
+        original = Path.stat
+        def stale(p, *args, **kwargs):
+            if p == reference:
+                raise OSError(errno.ESTALE, 'Stale file handle')
+            return original(p, *args, **kwargs)
+        with patch.object(Path, 'stat', stale), patch.object(r.time, "sleep", lambda _seconds: None):
+            with self.assertRaises(OSError) as caught:
+                r.open_ids(proc, roots=(self.cache,))
+        self.assertEqual(caught.exception.errno, errno.ESTALE)
 
     def mount_owner(self, pid='self', mountpoint='/', device=None, *, namespace=None, chroot=None):
         proc = self.base / 'proc'
